@@ -1017,7 +1017,7 @@ async function renderAds() {
         <button class="btn btn-primary" id="camp-create" ${data.banners.length ? '' : 'disabled'}>Kampagne anlegen</button>
       </div>
       <p class="muted small" style="margin-top:10px">Rotation: Innerhalb einer Stunde bekommt die Kampagne mit den wenigsten Anzeigen den Vorzug, bezogen auf ihr Gewicht. Abgelaufene, pausierte oder fehlende Kampagnen blenden den Werbebereich in der App vollständig aus.</p>
-      <p class="muted small">Anzeigen sind Banner, die die App wirklich ausgeliefert hat. Geräte sind verschiedene anonyme App-Kennungen mit mindestens einer Anzeige, keine Personen. Die Vorschau zeigt die Anzeige so, wie sie in der App erscheint, und wird getrennt gezählt.</p>
+      <p class="muted small">Anzeigen sind Banner, die die App wirklich ausgeliefert hat. Geräte sind verschiedene App-Kennungen (pseudonym) mit mindestens einer Anzeige, keine Personen. Die Vorschau zeigt die Anzeige so, wie sie in der App erscheint, und wird getrennt gezählt.</p>
     </div>`;
 
   const refresh = () => renderAds();
@@ -1157,7 +1157,7 @@ async function renderStats(params) {
       <div class="stat accent"><div class="label">Anzeigen (Impressions)</div><div class="value">${ads.totals.impressions}</div><div class="hint">ausgelieferte Banner</div></div>
       <div class="stat"><div class="label">Klicks</div><div class="value">${ads.totals.clicks}</div><div class="hint">Klicks, keine Besuche</div></div>
       <div class="stat"><div class="label">Klickrate</div><div class="value">${ads.totals.ctr} %</div><div class="hint">Klicks je Anzeige</div></div>
-      <div class="stat"><div class="label">Aktive Geräte</div><div class="value">${ads.totals.devices || 0}</div><div class="hint">anonyme App-Kennungen mit Anzeige</div></div>
+      <div class="stat"><div class="label">Aktive Geräte</div><div class="value">${ads.totals.devices || 0}</div><div class="hint">App-Kennungen (pseudonym) mit Anzeige</div></div>
       <div class="stat"><div class="label">Vorschau im Panel</div><div class="value">${ads.totals.previews || 0}</div><div class="hint">keine Anzeigen</div></div>
       <div class="stat"><div class="label">Kampagnen mit Daten</div><div class="value">${ads.byCampaign.length}</div><div class="hint">im gewählten Zeitraum</div></div>
     </div>
