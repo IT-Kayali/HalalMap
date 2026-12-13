@@ -5,7 +5,7 @@
 - Sprachen: Arabisch als Ausgangssprache, dazu Englisch, Deutsch und neu Französisch (überall in der App, inklusive Wochentage).
 - Standort: Wenn die Freigabe schon erteilt ist, zentriert die App beim Start ohne Systemdialog; sonst Stadtwahl.
 - Route: eigener Routenbildschirm in der App. Ohne eingetragenen Routendienst nur Luftlinie mit klarem Hinweis, keine erfundenen Fahrzeiten.
-- Datenschutz: anonyme Nutzungszahlen nur nach Zustimmung; ohne Zustimmung sendet die App keine Ereignisse. Einstellung jederzeit änderbar.
+- Datenschutz: Nutzungszahlen (zufällige App-Kennung, keine Werbe-ID) nur nach Zustimmung; ohne Zustimmung sendet die App keine Ereignisse. Texte unterscheiden ausdrücklich Karten-Nutzung auf dem Gerät von optionalen Online-Funktionen (Meldungen, Werbung, Route), die Koordinaten übertragen.
 - Einstellungen: Französisch, Cookies/Speicher, Zustimmung zu anonymen Zahlen, Einführung erneut anzeigen.
 - Admin: Vorschau der Anzeige wie in der App, getrennt gezählt (keine Anzeige), Statistik mit Geräten und Vorschauen je Kampagne, Feld für einen optionalen Routendienst.
 
