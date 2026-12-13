@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../push_service.dart';
@@ -161,7 +160,7 @@ class SettingsScreen extends StatelessWidget {
               subtitle: Text(state.usingDemo ? l.t('demoBanner') : l.t('saved')),
             ),
             // Server-Adresse nur in Entwicklungs-Builds sichtbar, nicht für Endnutzer.
-            if (kDebugMode) ...[
+            if (AppState.devServerOverrideEnabled) ...[
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.dns_outlined),

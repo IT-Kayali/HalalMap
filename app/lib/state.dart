@@ -23,6 +23,18 @@ class AppStateScope extends InheritedNotifier<AppState> {
 class AppState extends ChangeNotifier {
   SharedPreferences? _prefs;
 
+  /// Nur wenn der Build ausdrücklich mit --dart-define=DEV_SERVER_OVERRIDE=true
+  /// gebaut wurde, ist die Server-Adresse sichtbar und wirksam. Standard: aus,
+  /// auch in Debug-Builds.
+  static const bool devServerOverrideEnabled = bool.fromEnvironment('DEV_SERVER_OVERRIDE');
+
+  /// Gespeicherte Adresse nur übernehmen, wenn der Build sie zulässt.
+  static String resolveServerUrl(String? stored) {
+    if (!devServerOverrideEnabled) return '';
+    final value = (stored ?? '').trim();
+    return value;
+  }
+
   String localeSetting = 'system';
   String themeSetting = 'system';
   String serverUrl = '';
@@ -102,7 +114,7 @@ class AppState extends ChangeNotifier {
     // Erster Start: Arabisch als Ausgangssprache, danach Englisch, Deutsch, Französisch.
     localeSetting = _prefs!.getString('locale') ?? 'ar';
     themeSetting = _prefs!.getString('theme') ?? 'system';
-    serverUrl = _prefs!.getString('serverUrl') ?? '';
+    serverUrl = resolveServerUrl(_prefs!.getString('serverUrl'));
     radiusKm = _prefs!.getDouble('radius');
     selectedCity = _prefs!.getString('city');
     favoriteIds = (_prefs!.getStringList('favorites') ?? []).map(int.tryParse).whereType<int>().toSet();
@@ -431,6 +443,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setServerUrl(String value) async {
+    if (!devServerOverrideEnabled) return;
     serverUrl = value.trim();
     await _prefs?.setString('serverUrl', serverUrl);
     await load();

@@ -119,7 +119,6 @@ class _MapScreenState extends State<MapScreen> {
                 child: GestureDetector(
                   onTap: () {
                     if (single) {
-                      state.track('pin_click', locationId: loc.id);
                       showQuickSheet(context, state, loc);
                     } else {
                       _controller.move(cluster.center, math.min(_zoom + 2, 17));

@@ -9,6 +9,8 @@ import 'util.dart';
 import 'widgets.dart';
 
 Future<void> showQuickSheet(BuildContext context, AppState state, AppLocation location) {
+  // Eine Stelle für alle Einstiege: jede geöffnete Schnellansicht wird gezählt.
+  state.track('pin_click', locationId: location.id);
   final l = state.l;
   return showModalBottomSheet<void>(
     context: context,

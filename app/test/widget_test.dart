@@ -179,4 +179,12 @@ void main() {
       expect(angle, closeTo(0, 0.6));
     });
   });
+
+  group('Server-Adresse', () {
+    test('ohne Entwickler-Flag ist die Adresse gesperrt und gespeicherte Werte werden ignoriert', () {
+      expect(AppState.devServerOverrideEnabled, isFalse);
+      expect(AppState.resolveServerUrl('https://alt.example.org'), '');
+      expect(AppState.resolveServerUrl(null), '');
+    });
+  });
 }
