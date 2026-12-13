@@ -1,10 +1,8 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import '../api.dart';
 import '../models.dart';
 import '../state.dart';
 import '../util.dart';
@@ -32,10 +30,9 @@ class _RouteScreenState extends State<RouteScreen> {
 
   AppState get state => widget.state;
 
-  String get _service {
+  bool get _serviceAvailable {
     final routing = state.config['routing'];
-    if (routing is Map && routing['url'] is String) return (routing['url'] as String).trim();
-    return '';
+    return routing is Map && routing['available'] == true;
   }
 
   @override
@@ -47,7 +44,7 @@ class _RouteScreenState extends State<RouteScreen> {
   Future<void> _prepare() async {
     final from = _from;
     if (from == null) return;
-    if (_service.isEmpty) {
+    if (!_serviceAvailable) {
       setState(() => _line = [from, _to]);
       return;
     }
@@ -56,22 +53,12 @@ class _RouteScreenState extends State<RouteScreen> {
       _error = null;
     });
     try {
-      final base = _service.endsWith('/') ? _service.substring(0, _service.length - 1) : _service;
-      final uri = Uri.parse(
-        '$base/route/v1/driving/${from.longitude},${from.latitude};${_to.longitude},${_to.latitude}'
-        '?overview=full&geometries=geojson',
-      );
-      final res = await http.get(uri).timeout(const Duration(seconds: 12));
-      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
-      final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-      final routes = (data['routes'] as List?) ?? const [];
-      if (routes.isEmpty) throw Exception('keine Route');
-      final route = routes.first as Map<String, dynamic>;
-      final coords = ((route['geometry'] as Map?)?['coordinates'] as List?) ?? const [];
+      final data = await ApiClient(state.serverUrl).route(from.latitude, from.longitude, _to.latitude, _to.longitude);
+      final coords = (data['geometry'] as List?) ?? const [];
       final line = coords.whereType<List>().where((c) => c.length >= 2).map((c) => LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble())).toList();
       setState(() {
-        _meters = (route['distance'] as num?)?.toDouble();
-        _seconds = (route['duration'] as num?)?.toDouble();
+        _meters = (data['distance'] as num?)?.toDouble();
+        _seconds = (data['duration'] as num?)?.toDouble();
         _line = line.isEmpty ? [from, _to] : line;
         _loading = false;
       });
@@ -191,7 +178,7 @@ class _RouteScreenState extends State<RouteScreen> {
                     ]),
                   const SizedBox(height: 8),
                   Text(
-                    _service.isEmpty
+                    !_serviceAvailable
                         ? l.t('routeNoService')
                         : (_error != null ? l.t('routeFailed') : l.t('routeDirect')),
                     style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.4),

@@ -1,3 +1,4 @@
+import http from 'node:http';
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8787';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@halalmap.local';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Demo-Passwort-2026';
@@ -201,6 +202,37 @@ async function api(path, { method = 'GET', body, cookie, csrf = true } = {}) {
   ok(Array.isArray(act.byDay), 'Tagesreihe vorhanden');
   const pingNo = await api('/api/v1/app/ping', { method: 'POST', body: {} });
   eq(pingNo.status, 400, 'Ping ohne Kennung wird abgelehnt');
+
+
+  console.log('\n[11] Straßenroute über den eigenen Server');
+  const cfg3 = await api('/api/v1/config');
+  eq(cfg3.json.routing.available, false, 'ohne Adresse ist keine Route verfügbar');
+  const noSvc = await api('/api/v1/route?from=52.5,13.4&to=53.5,9.9');
+  eq(noSvc.status, 503, 'ohne Routendienst antwortet der Server mit 503');
+  const mock = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ routes: [{ distance: 255000, duration: 9600, geometry: { coordinates: [[13.4, 52.5], [9.9, 53.5]] } }] }));
+  });
+  await new Promise(r => mock.listen(8899, '127.0.0.1', r));
+  try {
+    await api('/api/v1/admin/settings', { method: 'PUT', cookie, body: { route_service_url: 'http://127.0.0.1:8899', route_provider: 'osrm' } });
+    const cfg4 = await api('/api/v1/config');
+    eq(cfg4.json.routing.available, true, 'mit Adresse ist die Route verfügbar');
+    const r = await api('/api/v1/route?from=52.5,13.4&to=53.5,9.9');
+    eq(r.status, 200, 'Route wird über den Server geholt');
+    eq(r.json.distance, 255000, 'Entfernung kommt vom Dienst, nicht geschätzt');
+    eq(r.json.duration, 9600, 'Dauer kommt vom Dienst');
+    ok(Array.isArray(r.json.geometry) && r.json.geometry.length === 2, 'Geometrie wird durchgereicht');
+    const bad = await api('/api/v1/route?from=abc&to=53.5,9.9');
+    eq(bad.status, 400, 'ungültige Koordinaten werden abgelehnt');
+    await api('/api/v1/admin/settings', { method: 'PUT', cookie, body: { route_api_key: 'GEHEIMER-SCHLUESSEL-123' } });
+    const sres = await api('/api/v1/admin/settings', { cookie });
+    ok(!JSON.stringify(sres.json).includes('GEHEIMER-SCHLUESSEL-123'), 'Routendienst-Schlüssel wird nicht zurückgegeben');
+    const bk = await api('/api/v1/admin/backup', { cookie });
+    ok(!JSON.stringify(bk.json).includes('GEHEIMER-SCHLUESSEL-123'), 'Routendienst-Schlüssel ist nicht in der Sicherung');
+  } finally {
+    await new Promise(r => mock.close(r));
+  }
 
   console.log(`\n=== Ergebnis: ${pass} Prüfungen bestanden, ${failures.length} fehlgeschlagen ===`);
   if (failures.length) { console.log('\nFehlgeschlagen:'); for (const f of failures) console.log(' - ' + f); process.exit(1); }

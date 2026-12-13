@@ -1,3 +1,9 @@
+## 1.3.0 – 13.12.2026
+
+- Kartenkompass über den Kartenknöpfen: Nadel zeigt die tatsächliche Kartendrehung an, ein Tippen richtet die Karte wieder nach Norden aus.
+- Straßenroute in der App: Die App fragt den eigenen Server, der Server den eingetragenen Routendienst (OSRM oder OpenRouteService). Der Anbieter-Schlüssel bleibt serverseitig, wird nie an die App ausgeliefert und ist aus Sicherungen ausgenommen. Ohne eingetragenen Dienst bleibt es bei der Luftlinie mit klarem Hinweis; der Knopf "In Karten-App öffnen" bleibt.
+- Admin: Anbieter, Adresse und Schlüssel des Routendienstes einstellbar.
+
 ## 1.2.0 – 13.12.2026
 
 - Kartenhinweis (OpenStreetMap) dauerhaft unten links, nicht mehr von den Kartenknöpfen verdeckt; flutter_map-Logo entfernt.

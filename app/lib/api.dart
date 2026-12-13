@@ -34,6 +34,13 @@ class ApiClient {
 
   Future<Map<String, dynamic>> config() => _get('/api/v1/config');
 
+  /// Straßenroute über den eigenen Server. Der Server spricht mit dem Anbieter,
+  /// damit kein Anbieter-Schlüssel in die App muss.
+  Future<Map<String, dynamic>> route(double fromLat, double fromLng, double toLat, double toLng) => _get('/api/v1/route', {
+        'from': '$fromLat,$fromLng',
+        'to': '$toLat,$toLng',
+      });
+
   Future<List<AppLocation>> locations({
     Map<String, String>? filters,
     double? lat,

@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halalmap_app/ad_popup.dart';
 import 'package:halalmap_app/l10n.dart';
+import 'dart:math' as math;
+
 import 'package:halalmap_app/state.dart';
+import 'package:halalmap_app/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:halalmap_app/models.dart';
 import 'package:halalmap_app/util.dart';
@@ -144,6 +147,34 @@ void main() {
       final state = AppState();
       expect(state.adPopupEnabled, isFalse);
       expect(state.takeAdPopup(), isNull);
+    });
+  });
+
+  group('Kompass', () {
+    testWidgets('Nadel dreht gegenläufig zur Karte und Tippen setzt zurück', (tester) async {
+      var taps = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Center(child: MapCompass(rotation: 45, onTap: () => taps++)),
+        ),
+      ));
+      expect(find.text('N'), findsOneWidget);
+      final transform = tester.widget<Transform>(find.byType(Transform).first);
+      final m = transform.transform;
+      final angle = math.atan2(m.storage[1], m.storage[0]) * 180 / math.pi;
+      expect(angle, closeTo(-45, 0.6));
+      await tester.tap(find.byType(MapCompass));
+      expect(taps, 1);
+    });
+
+    testWidgets('ohne Drehung zeigt die Nadel nach oben', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: Center(child: MapCompass(rotation: 0, onTap: () {}))),
+      ));
+      final transform = tester.widget<Transform>(find.byType(Transform).first);
+      final m = transform.transform;
+      final angle = math.atan2(m.storage[1], m.storage[0]) * 180 / math.pi;
+      expect(angle, closeTo(0, 0.6));
     });
   });
 }

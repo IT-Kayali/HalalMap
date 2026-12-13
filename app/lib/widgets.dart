@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'l10n.dart';
@@ -247,6 +248,56 @@ class StatusBanner extends StatelessWidget {
         Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, color: color, fontWeight: FontWeight.w600))),
         if (trailing != null) trailing!,
       ]),
+    );
+  }
+}
+
+/// Kompass über der Karte: zeigt die tatsächliche Kartendrehung.
+/// Die Nadel dreht gegenläufig zur Karte, damit sie immer nach Norden zeigt.
+/// Ein Tippen setzt die Karte zurück nach Norden.
+class MapCompass extends StatelessWidget {
+  final double rotation;
+  final VoidCallback onTap;
+  final String northLabel;
+  const MapCompass({super.key, required this.rotation, required this.onTap, this.northLabel = 'N'});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final active = rotation.abs() > 0.5;
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(16),
+      elevation: 3,
+      shadowColor: Colors.black.withValues(alpha: 0.2),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: SizedBox(
+          width: 50,
+          height: 50,
+          child: Center(
+            child: Transform.rotate(
+              angle: -rotation * math.pi / 180,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.navigation_rounded, size: 19, color: active ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant),
+                  Text(
+                    northLabel,
+                    style: TextStyle(
+                      fontSize: 9,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: active ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -277,6 +277,10 @@ export const DEFAULT_SETTINGS = {
   tile_attribution: '© OpenStreetMap-Mitwirkende',
   // Optionaler Routendienst (OSRM-kompatibel). Leer = nur Luftlinie in der App.
   route_service_url: '',
+  // Anbieter für Straßenrouten: osrm (eigener Server) oder openrouteservice (Schlüssel nötig).
+  // Der Schlüssel liegt nur auf dem Server und ist aus Sicherungen ausgenommen.
+  route_provider: 'osrm',
+  route_api_key: '',
   version: '1.1.0',
   ads_enabled: '1',
   // Werbe-Popup in der App: standardmäßig aus, Häufigkeit und Pause einstellbar
@@ -291,7 +295,7 @@ export const DEFAULT_SETTINGS = {
 };
 
 // Schlüssel, die niemals in Einstellungen, API-Antworten oder Sicherungen auftauchen dürfen.
-export const SECRET_SETTING_KEYS = ['fcm_service_account_json', 'fcm_service_account', 'service_account'];
+export const SECRET_SETTING_KEYS = ['fcm_service_account_json', 'fcm_service_account', 'service_account', 'route_api_key'];
 
 export function getSetting(db, key, def = null) {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);

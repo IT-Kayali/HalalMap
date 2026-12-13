@@ -105,7 +105,7 @@ export function registerPublicRoutes(db) {
       legal: { imprint: s.imprint, privacy: s.privacy },
       contact: { email: s.contact_email, phone: s.contact_phone },
       map: { tileUrl: s.tile_url, attribution: s.tile_attribution },
-      routing: { url: s.route_service_url || '' },
+      routing: { url: s.route_service_url || '', available: Boolean((s.route_service_url || '').trim()) },
       adsPopup: {
         enabled: s.ad_popup_enabled === '1',
         everyNStarts: Number(s.ad_popup_every_n_starts || 3),
@@ -200,6 +200,63 @@ export function registerPublicRoutes(db) {
     db.prepare('INSERT OR IGNORE INTO app_active (session_id, day, language, country, created_at) VALUES (?,?,?,?,?)')
       .run(sessionId, day, language, country, nowIso());
     return { ok: true };
+  });
+
+
+  // Routen-Proxy: Die App fragt den eigenen Server, der Server fragt den Anbieter.
+  // Vorteile: der Anbieter-Schlüssel bleibt serverseitig, der Anbieter sieht die
+  // Server-IP statt der Geräte-IP, und die Anbieterwahl bleibt im Admin-Panel.
+  route('GET', '/api/v1/route', async (ctx) => {
+    const s = allSettings(db);
+    const base = (s.route_service_url || '').trim().replace(/\/$/, '');
+    if (!base) throw new HttpError(503, 'no_route_service', 'Kein Routendienst eingetragen.');
+    const from = String(ctx.query.from || '').split(',').map(Number);
+    const to = String(ctx.query.to || '').split(',').map(Number);
+    if (from.length !== 2 || to.length !== 2 || from.some(n => !Number.isFinite(n)) || to.some(n => !Number.isFinite(n))) {
+      throw new HttpError(400, 'bad_request', 'from und to als lat,lng angeben.');
+    }
+    const provider = (s.route_provider || 'osrm').trim();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      let url, init = { signal: controller.signal, headers: {} };
+      if (provider === 'openrouteservice') {
+        const key = (s.route_api_key || '').trim();
+        if (!key) throw new HttpError(503, 'no_route_key', 'Kein Schlüssel für den Routendienst hinterlegt.');
+        url = `${base}/v2/directions/driving-car/geojson`;
+        init.method = 'POST';
+        init.headers = { 'content-type': 'application/json', authorization: key };
+        init.body = JSON.stringify({ coordinates: [[from[1], from[0]], [to[1], to[0]]] });
+      } else {
+        url = `${base}/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`;
+      }
+      const res = await fetch(url, init);
+      if (!res.ok) throw new HttpError(502, 'route_upstream', `Routendienst antwortet mit ${res.status}.`);
+      const data = await res.json();
+      let distance = null, duration = null, geometry = null;
+      if (provider === 'openrouteservice') {
+        const feature = (data.features || [])[0];
+        if (feature) {
+          distance = feature.properties?.summary?.distance ?? null;
+          duration = feature.properties?.summary?.duration ?? null;
+          geometry = feature.geometry?.coordinates ?? null;
+        }
+      } else {
+        const r = (data.routes || [])[0];
+        if (r) {
+          distance = r.distance ?? null;
+          duration = r.duration ?? null;
+          geometry = r.geometry?.coordinates ?? null;
+        }
+      }
+      if (distance === null || !geometry) throw new HttpError(502, 'route_empty', 'Routendienst liefert keine Route.');
+      return { provider, distance, duration, geometry };
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      throw new HttpError(502, 'route_failed', 'Routendienst nicht erreichbar.');
+    } finally {
+      clearTimeout(timer);
+    }
   });
 
   route('GET', '/api/v1/ads', (ctx) => {

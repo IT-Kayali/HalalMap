@@ -739,7 +739,8 @@ export function registerAdminRoutes(db, { uploadDir }) {
     requireRole(ctx.user, 'admin');
     const dump = { format: 'halalmap-backup', version: 1, createdAt: nowIso(), tables: {} };
     for (const t of ['admin_users', 'categories', 'cities', 'locations', 'location_images', 'opening_hours', 'reports', 'settings', 'audit_log']) {
-      dump.tables[t] = db.prepare(`SELECT * FROM ${t}`).all();
+      const rows = db.prepare(`SELECT * FROM ${t}`).all();
+      dump.tables[t] = t === 'settings' ? rows.filter(r => !SECRET_SETTING_KEYS.includes(r.key)) : rows;
     }
     audit(db, ctx.user, 'backup', 'system', null, 'JSON-Backup erstellt');
     return dump;

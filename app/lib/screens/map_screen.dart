@@ -23,6 +23,7 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   final MapController _controller = MapController();
   double _zoom = 5.6;
+  double _rotation = 0;
   bool _movedToUser = false;
 
   AppState get state => widget.state;
@@ -93,6 +94,9 @@ class _MapScreenState extends State<MapScreen> {
           onPositionChanged: (camera, hasGesture) {
             if ((camera.zoom - _zoom).abs() > 0.01 && hasGesture) {
               setState(() => _zoom = camera.zoom);
+            }
+            if ((camera.rotation - _rotation).abs() > 0.5) {
+              setState(() => _rotation = camera.rotation);
             }
           },
           onTap: (_, _) => FocusScope.of(context).unfocus(),
@@ -168,6 +172,8 @@ class _MapScreenState extends State<MapScreen> {
         right: 16,
         bottom: 22,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          MapCompass(rotation: _rotation, onTap: () => _controller.rotate(0)),
+          const SizedBox(height: 10),
           _RoundButton(icon: Icons.view_list_rounded, onTap: widget.onSwitchToList, tooltip: l.t('listView')),
           const SizedBox(height: 10),
           _RoundButton(
