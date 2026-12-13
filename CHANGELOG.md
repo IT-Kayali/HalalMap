@@ -1,0 +1,11 @@
+## 1.2.0 – 13.12.2026
+
+- Kartenhinweis (OpenStreetMap) dauerhaft unten links, nicht mehr von den Kartenknöpfen verdeckt; flutter_map-Logo entfernt.
+- Einführung beim ersten Start: Vorstellung, Sprache, Darstellung, Standort und Meldungen getrennt und freiwillig, Wahl für anonyme Nutzungszahlen.
+- Sprachen: Arabisch als Ausgangssprache, dazu Englisch, Deutsch und neu Französisch (überall in der App, inklusive Wochentage).
+- Standort: Wenn die Freigabe schon erteilt ist, zentriert die App beim Start ohne Systemdialog; sonst Stadtwahl.
+- Route: eigener Routenbildschirm in der App. Ohne eingetragenen Routendienst nur Luftlinie mit klarem Hinweis, keine erfundenen Fahrzeiten.
+- Datenschutz: anonyme Nutzungszahlen nur nach Zustimmung; ohne Zustimmung sendet die App keine Ereignisse. Einstellung jederzeit änderbar.
+- Einstellungen: Französisch, Cookies/Speicher, Zustimmung zu anonymen Zahlen, Einführung erneut anzeigen.
+- Admin: Vorschau der Anzeige wie in der App, getrennt gezählt (keine Anzeige), Statistik mit Geräten und Vorschauen je Kampagne, Feld für einen optionalen Routendienst.
+

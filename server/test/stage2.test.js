@@ -169,6 +169,25 @@ async function api(path, { method = 'GET', body, cookie, csrf = true } = {}) {
   ok(!JSON.stringify(settingsAfterRestore.json).includes('ALT'), 'Schlüssel aus alter Sicherung wird verworfen');
   eq(settingsAfterRestore.json.settings.app_name, 'HalalMap', 'normale Einstellungen werden wiederhergestellt');
 
+  console.log('\n[9] Werbe-Vorschau und aktive Nutzung getrennt gezählt');
+  const cfg = await api('/api/v1/config');
+  ok(typeof (cfg.json.routing || {}).url === 'string', 'Konfiguration enthält einen Routendienst-Eintrag (leer erlaubt)');
+  ok((cfg.json.languages || []).includes('fr'), 'Französisch ist in der Sprachliste');
+  const statsBefore = (await api('/api/v1/admin/stats/ads', { cookie })).json;
+  const campId = statsBefore.campaigns[0].id;
+  const impBefore = statsBefore.totals.impressions;
+  const prevBefore = statsBefore.totals.previews || 0;
+  const pv = await api(`/api/v1/admin/campaigns/${campId}/preview`, { method: 'POST', cookie });
+  eq(pv.status, 200, 'Vorschau antwortet');
+  ok(!!(pv.json.ad && pv.json.ad.campaignId === campId), 'Vorschau liefert die Anzeige wie in der App');
+  eq(pv.json.previews, 1, 'erste Vorschau wird gezählt');
+  const statsAfter = (await api('/api/v1/admin/stats/ads', { cookie })).json;
+  eq(statsAfter.totals.impressions, impBefore, 'Vorschau erzeugt keine Anzeige (Impression)');
+  eq(statsAfter.totals.previews, prevBefore + 1, 'Vorschau wird in der Statistik separat gezählt');
+  ok(typeof statsAfter.totals.devices === 'number', 'Statistik weist aktive Geräte aus');
+  const campRow = statsAfter.byCampaign[0] || {};
+  ok(typeof campRow.devices === 'number' && typeof campRow.previews === 'number', 'je Kampagne werden Geräte und Vorschauen ausgewiesen');
+
   console.log(`\n=== Ergebnis: ${pass} Prüfungen bestanden, ${failures.length} fehlgeschlagen ===`);
   if (failures.length) { console.log('\nFehlgeschlagen:'); for (const f of failures) console.log(' - ' + f); process.exit(1); }
 })().catch(e => { console.error('Testlauf abgebrochen:', e); process.exit(1); });

@@ -74,7 +74,7 @@ void main() {
   });
 
   group('Übersetzungen', () {
-    test('alle drei Sprachen liefern Text', () {
+    test('alle Sprachen liefern Text', () {
       for (final lang in L.supported) {
         final l = L(lang);
         expect(l.t('tabMap'), isNotEmpty);
@@ -83,6 +83,32 @@ void main() {
       }
       expect(L('ar').isRtl, isTrue);
       expect(L('de').isRtl, isFalse);
+      expect(L('fr').isRtl, isFalse);
+    });
+
+    test('Französisch ist vollständig vorhanden', () {
+      expect(L('fr').t('tabMap'), 'Carte');
+      expect(L('fr').t('french'), 'Français');
+      expect(L('fr').weekday(1), 'lundi');
+    });
+
+    test('neue Schlüssel sind in allen vier Sprachen gefüllt', () {
+      const keys = [
+        'onboardingWelcomeTitle',
+        'onboardingAnalyticsBody',
+        'routeTitle',
+        'routeNoService',
+        'cookiesText',
+        'analytics',
+      ];
+      for (final lang in L.supported) {
+        final l = L(lang);
+        for (final k in keys) {
+          final v = l.t(k);
+          expect(v, isNotEmpty, reason: '$lang/$k ist leer');
+          expect(v, isNot(k), reason: '$lang/$k fehlt');
+        }
+      }
     });
   });
 }

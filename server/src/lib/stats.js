@@ -52,9 +52,17 @@ export function adStats(db, { from, to }) {
     FROM ad_events WHERE occurred_at >= ? AND occurred_at <= ?`).get(from, to);
   const impressions = totals.impressions || 0;
   const clicks = totals.clicks || 0;
+  // Aktive Nutzung: verschiedene anonyme App-Kennungen, die im Zeitraum mindestens
+  // eine Anzeige gesehen haben. Kein Personenbezug, keine Geraete-IDs.
+  const devices = db.prepare(`SELECT COUNT(DISTINCT session_id) AS c FROM ad_events
+      WHERE kind = 'impression' AND occurred_at >= ? AND occurred_at <= ?`).get(from, to).c || 0;
+  // Vorschauen im Admin-Panel werden getrennt gezaehlt und sind keine Anzeigen.
+  const previews = db.prepare('SELECT COALESCE(SUM(preview_count), 0) AS c FROM campaigns').get().c || 0;
   const byCampaign = db.prepare(`SELECT c.id, c.name, b.title, s.name AS sponsor,
       SUM(CASE WHEN e.kind = 'impression' THEN 1 ELSE 0 END) AS impressions,
-      SUM(CASE WHEN e.kind = 'click' THEN 1 ELSE 0 END) AS clicks
+      SUM(CASE WHEN e.kind = 'click' THEN 1 ELSE 0 END) AS clicks,
+      COUNT(DISTINCT CASE WHEN e.kind = 'impression' THEN e.session_id END) AS devices,
+      c.preview_count AS previews
     FROM ad_events e
     JOIN campaigns c ON c.id = e.campaign_id
     JOIN banners b ON b.id = c.banner_id
@@ -71,7 +79,7 @@ export function adStats(db, { from, to }) {
       SUM(CASE WHEN kind = 'click' THEN 1 ELSE 0 END) AS clicks
     FROM ad_events WHERE occurred_at >= ? AND occurred_at <= ?
     GROUP BY city ORDER BY impressions DESC LIMIT 20`).all(from, to).map(r => ({ ...r, ctr: ctr(r.clicks || 0, r.impressions || 0) }));
-  return { range: { from, to }, totals: { impressions, clicks, ctr: ctr(clicks, impressions) }, byCampaign, byDay, byCity };
+  return { range: { from, to }, totals: { impressions, clicks, devices, previews, ctr: ctr(clicks, impressions) }, byCampaign, byDay, byCity };
 }
 
 export function locationStats(db, { from, to }) {

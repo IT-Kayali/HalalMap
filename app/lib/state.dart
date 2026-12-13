@@ -51,6 +51,12 @@ class AppState extends ChangeNotifier {
   double? userLng;
   bool locationDenied = false;
 
+  /// Einführung beim ersten Start abgeschlossen
+  bool onboarded = false;
+
+  /// Optionale, anonyme Nutzungszahlen (Standard: aus, bis zugestimmt wurde)
+  bool analyticsAllowed = false;
+
   // Filter
   final Set<String> categoryFilter = {};
   bool openNowOnly = false;
@@ -82,7 +88,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
-    localeSetting = _prefs!.getString('locale') ?? 'system';
+    onboarded = _prefs!.getBool('onboarded') ?? false;
+    analyticsAllowed = _prefs!.getBool('analytics') ?? false;
+    // Erster Start: Arabisch als Ausgangssprache, danach Englisch, Deutsch, Französisch.
+    localeSetting = _prefs!.getString('locale') ?? 'ar';
     themeSetting = _prefs!.getString('theme') ?? 'system';
     serverUrl = _prefs!.getString('serverUrl') ?? '';
     radiusKm = _prefs!.getDouble('radius');
@@ -107,6 +116,47 @@ class AppState extends ChangeNotifier {
     }
     await load();
     unawaited(initPush());
+    // Nur wenn der Standort bereits erlaubt ist: leise zentrieren, kein Systemdialog.
+    if (onboarded) unawaited(autoLocate());
+  }
+
+  /// Beim Start ohne Systemdialog prüfen, ob der Standort schon erlaubt ist.
+  /// Ohne Freigabe bleibt der bisherige Ausschnitt bzw. die Stadtwahl.
+  Future<bool> autoLocate() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return false;
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse && permission != LocationPermission.always) return false;
+      Position? pos = await Geolocator.getLastKnownPosition();
+      pos ??= await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 10)),
+      );
+      userLat = pos.latitude;
+      userLng = pos.longitude;
+      locationDenied = false;
+      _recompute();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> completeOnboarding() async {
+    onboarded = true;
+    await _prefs?.setBool('onboarded', true);
+    notifyListeners();
+  }
+
+  Future<void> replayOnboarding() async {
+    onboarded = false;
+    await _prefs?.setBool('onboarded', false);
+    notifyListeners();
+  }
+
+  Future<void> setAnalytics(bool allowed) async {
+    analyticsAllowed = allowed;
+    await _prefs?.setBool('analytics', allowed);
+    notifyListeners();
   }
 
   /// Push vorbereiten: Firebase initialisieren (nur wenn beim Build Werte übergeben wurden)
@@ -245,6 +295,8 @@ class AppState extends ChangeNotifier {
 
   /// Ereignis erfassen (Werbe-Anzeige, Klick, Aufruf). Fehler dürfen die App nie stören.
   void track(String type, {int? locationId, int? campaignId}) {
+    // Ohne Zustimmung zu anonymen Nutzungszahlen wird nichts gesendet.
+    if (!analyticsAllowed) return;
     final event = <String, dynamic>{'type': type};
     if (locationId != null) event['locationId'] = locationId;
     if (campaignId != null) event['campaignId'] = campaignId;

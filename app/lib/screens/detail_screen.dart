@@ -5,6 +5,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
 import '../widgets.dart';
+import 'route_screen.dart';
 
 class DetailScreen extends StatefulWidget {
   final int locationId;
@@ -124,7 +125,9 @@ class _DetailScreenState extends State<DetailScreen> {
               _ActionRow(
                 onRoute: () {
                   state.track('route_click', locationId: loc.id);
-                  openRoute(loc.lat, loc.lng, loc.name);
+                  Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => RouteScreen(state: state, location: loc),
+                  ));
                 },
                 onFavorite: () => setState(() => state.toggleFavorite(loc)),
                 isFavorite: isFav,

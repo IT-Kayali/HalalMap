@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'l10n.dart';
 import 'models.dart';
 import 'screens/detail_screen.dart';
+import 'screens/route_screen.dart';
 import 'state.dart';
 import 'util.dart';
 import 'widgets.dart';
@@ -83,7 +84,11 @@ class _QuickSheet extends StatelessWidget {
                 child: FilledButton.icon(
                   onPressed: () {
                     state.track('route_click', locationId: location.id);
-                    openRoute(location.lat, location.lng, location.name);
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    nav.push(MaterialPageRoute(
+                      builder: (_) => RouteScreen(state: state, location: location),
+                    ));
                   },
                   icon: const Icon(Icons.directions, size: 18),
                   label: Text(l.t('routeStart')),

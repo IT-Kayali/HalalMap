@@ -30,6 +30,7 @@ class SettingsScreen extends StatelessWidget {
             RadioListTile<String>(value: 'de', groupValue: state.localeSetting, title: Text(l.t('german')), dense: true, onChanged: (v) => state.setLocale(v!)),
             RadioListTile<String>(value: 'en', groupValue: state.localeSetting, title: Text(l.t('english')), dense: true, onChanged: (v) => state.setLocale(v!)),
             RadioListTile<String>(value: 'ar', groupValue: state.localeSetting, title: Text(l.t('arabic')), dense: true, onChanged: (v) => state.setLocale(v!)),
+            RadioListTile<String>(value: 'fr', groupValue: state.localeSetting, title: Text(l.t('french')), dense: true, onChanged: (v) => state.setLocale(v!)),
           ]),
         ),
         const SizedBox(height: 16),
@@ -182,6 +183,25 @@ class SettingsScreen extends StatelessWidget {
               title: Text(l.t('imprint')),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _showText(context, l.t('imprint'), (legal['imprint'] as String?) ?? ''),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cookie_outlined),
+              title: Text(l.t('cookies')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _showText(context, l.t('cookies'), l.t('cookiesText')),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.insights_rounded),
+              title: Text(l.t('analytics')),
+              subtitle: Text(l.t('onboardingAnalyticsBody'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              value: state.analyticsAllowed,
+              onChanged: (v) => state.setAnalytics(v),
+            ),
+            ListTile(
+              leading: const Icon(Icons.slideshow_outlined),
+              title: Text(l.t('onboardingAgain')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => state.replayOnboarding(),
             ),
             if (contact['email'] != null)
               ListTile(

@@ -11,6 +11,7 @@ import { resolveRange, adStats, locationStats, pushStats, toCsvRows } from '../l
 import { sendMessage, fcmConfig, queueNewLocationMessage } from '../lib/push.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { buildTablePdf } from '../lib/pdf.js';
+import { serializeAd } from '../lib/ads.js';
 
 const ROLE_RANK = { viewer: 1, editor: 2, admin: 3 };
 const STATUSES = ['pending', 'verified', 'recheck', 'disabled'];
@@ -790,7 +791,8 @@ export function registerAdminRoutes(db, { uploadDir }) {
       FROM banners b JOIN sponsors s ON s.id = b.sponsor_id ORDER BY s.name, b.sort, b.id`).all();
     const campaigns = db.prepare(`SELECT c.*, b.title AS banner_title, s.name AS sponsor_name,
         (SELECT COUNT(*) FROM ad_events e WHERE e.campaign_id = c.id AND e.kind = 'impression') AS impressions,
-        (SELECT COUNT(*) FROM ad_events e WHERE e.campaign_id = c.id AND e.kind = 'click') AS clicks
+        (SELECT COUNT(*) FROM ad_events e WHERE e.campaign_id = c.id AND e.kind = 'click') AS clicks,
+        (SELECT COUNT(DISTINCT e.session_id) FROM ad_events e WHERE e.campaign_id = c.id AND e.kind = 'impression') AS devices
       FROM campaigns c JOIN banners b ON b.id = c.banner_id JOIN sponsors s ON s.id = b.sponsor_id
       ORDER BY c.active DESC, c.id DESC`).all();
     return { sponsors, banners, campaigns };
@@ -952,6 +954,20 @@ export function registerAdminRoutes(db, { uploadDir }) {
     db.prepare(`UPDATE campaigns SET ${cols.map(c => `${c} = ?`).join(', ')} WHERE id = ?`).run(...cols.map(c => sets[c]), id);
     audit(db, ctx.user, 'update', 'campaign', id, cols.join(', '));
     return { ok: true };
+  });
+
+  // Vorschau im Panel: zeigt die Anzeige wie in der App und zählt sie als Vorschau,
+  // niemals als Anzeige (impression).
+  route('POST', '/api/v1/admin/campaigns/:id/preview', (ctx) => {
+    requireRole(ctx.user, 'viewer');
+    const id = toInt(ctx.params.id, null);
+    const campaign = id === null ? null : db.prepare(`SELECT c.*, b.title, b.image_url, b.target_url, b.alt_text, s.name AS sponsor_name
+      FROM campaigns c JOIN banners b ON b.id = c.banner_id JOIN sponsors s ON s.id = b.sponsor_id
+      WHERE c.id = ?`).get(id);
+    if (!campaign) throw new HttpError(404, 'not_found', 'Kampagne nicht gefunden.');
+    db.prepare('UPDATE campaigns SET preview_count = preview_count + 1 WHERE id = ?').run(id);
+    const rotation = Number(getSetting(db, 'ads_rotation_seconds', '8')) || 8;
+    return { ad: serializeAd(campaign, rotation), previews: (campaign.preview_count || 0) + 1 };
   });
 
   route('DELETE', '/api/v1/admin/campaigns/:id', (ctx) => {

@@ -7,6 +7,7 @@ import 'screens/detail_screen.dart';
 import 'screens/discover_screen.dart';
 import 'screens/favorites_screen.dart';
 import 'screens/map_screen.dart';
+import 'screens/onboarding_screen.dart';
 import 'screens/settings_screen.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -57,7 +58,7 @@ class _HalalMapAppState extends State<HalalMapApp> {
             title: 'HalalMap',
             debugShowCheckedModeBanner: false,
             locale: Locale(lang),
-            supportedLocales: const [Locale('de'), Locale('en'), Locale('ar')],
+            supportedLocales: const [Locale('ar'), Locale('de'), Locale('en'), Locale('fr')],
             localizationsDelegates: const [
               GlobalMaterialLocalizations.delegate,
               GlobalWidgetsLocalizations.delegate,
@@ -66,7 +67,9 @@ class _HalalMapAppState extends State<HalalMapApp> {
             theme: buildTheme(Brightness.light),
             darkTheme: buildTheme(Brightness.dark),
             themeMode: _state.themeMode,
-            home: HomeShell(state: _state),
+            home: _state.loading
+                ? const _SplashScreen()
+                : (_state.onboarded ? HomeShell(state: _state) : OnboardingScreen(state: _state)),
           );
         },
       ),
@@ -150,6 +153,24 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       ]),
+    );
+  }
+}
+
+/// Kurzer Ladebildschirm, bis Einstellungen und Daten bereit sind.
+class _SplashScreen extends StatelessWidget {
+  const _SplashScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: SizedBox(
+          width: 34,
+          height: 34,
+          child: CircularProgressIndicator(strokeWidth: 3),
+        ),
+      ),
     );
   }
 }

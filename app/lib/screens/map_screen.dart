@@ -126,8 +126,11 @@ class _MapScreenState extends State<MapScreen> {
               );
             }).toList(),
           ),
-          RichAttributionWidget(
-            attributions: [TextSourceAttribution(attribution, onTap: null)],
+          // Quellenhinweis dauerhaft sichtbar unten links, damit ihn die
+          // runden Kartenknöpfe rechts nicht verdecken (OSM-Vorgabe).
+          SimpleAttributionLayer.singleLink(
+            text: attribution,
+            alignment: Alignment.bottomLeft,
           ),
         ],
       ),

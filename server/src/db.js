@@ -245,6 +245,7 @@ export function openDb(file) {
   ensureColumn(db, 'push_messages', 'body_en', 'TEXT');
   ensureColumn(db, 'push_messages', 'body_ar', 'TEXT');
   ensureColumn(db, 'push_deliveries', 'location_id', 'INTEGER');
+  ensureColumn(db, 'campaigns', 'preview_count', 'INTEGER NOT NULL DEFAULT 0');
   migrateSecretsOutOfSettings(db, file);
   try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_push_delivery_location ON push_deliveries (location_id, device_id) WHERE location_id IS NOT NULL'); } catch { /* bestand */ }
   return db;
@@ -264,6 +265,8 @@ export const DEFAULT_SETTINGS = {
   recheck_warn_days: '30',
   tile_url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   tile_attribution: '© OpenStreetMap-Mitwirkende',
+  // Optionaler Routendienst (OSRM-kompatibel). Leer = nur Luftlinie in der App.
+  route_service_url: '',
   version: '1.1.0',
   ads_enabled: '1',
   ads_rotation_seconds: '8',

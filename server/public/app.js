@@ -793,11 +793,12 @@ async function renderSettings() {
           <label>App-Name<input data-s="app_name" value="${esc(s.app_name)}"></label>
           <label>Kontakt-E-Mail<input data-s="contact_email" value="${esc(s.contact_email)}"></label>
           <label>Kontakt-Telefon<input data-s="contact_phone" value="${esc(s.contact_phone)}"></label>
-          <label>Standardsprache<select data-s="default_language">${['de', 'en', 'ar'].map(l => `<option value="${l}" ${s.default_language === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label>Standardsprache<select data-s="default_language">${['ar', 'de', 'en', 'fr'].map(l => `<option value="${l}" ${s.default_language === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label>Zeitzone<input data-s="timezone" value="${esc(s.timezone)}"></label>
           <label>Länder (Komma)<input data-s="supported_countries" value="${esc(s.supported_countries)}"></label>
           <label>Karten-Kachel-URL<input data-s="tile_url" value="${esc(s.tile_url)}"></label>
           <label>Karten-Attribution<input data-s="tile_attribution" value="${esc(s.tile_attribution)}"></label>
+          <label class="full">Routendienst (optional, OSRM-kompatibel)<input data-s="route_service_url" value="${esc(s.route_service_url || '')}" placeholder="https://router.example.org"><span class="muted small">Leer lassen: Die App zeigt nur die Luftlinie und keine erfundenen Fahrzeiten. Eingetragen werden kann ein eigener OSRM-Server oder ein Anbieter mit freiem Kontingent. Die Anfrage geht dann vom Handy direkt an diesen Dienst.</span></label>
         </div>
       </div>
       <div class="card">
@@ -949,6 +950,7 @@ async function renderAds() {
       <div class="stat accent"><div class="label">Aktive Kampagnen</div><div class="value">${data.campaigns.filter(c => c.active).length}</div><div class="hint">${data.banners.length} Banner, ${data.sponsors.length} Sponsoren</div></div>
       <div class="stat"><div class="label">Werbung in der App</div><div class="value">${settings.ads_enabled === '1' ? 'an' : 'aus'}</div><div class="hint">Rotation alle ${settings.ads_rotation_seconds} Sekunden</div></div>
       <div class="stat"><div class="label">Anzeigen gesamt</div><div class="value">${data.campaigns.reduce((s, c) => s + c.impressions, 0)}</div><div class="hint">alle Zeiträume</div></div>
+      <div class="stat"><div class="label">Vorschau im Panel</div><div class="value">${data.campaigns.reduce((s, c) => s + (c.preview_count || 0), 0)}</div><div class="hint">zählt nicht als Anzeige</div></div>
       <div class="stat"><div class="label">Klicks gesamt</div><div class="value">${data.campaigns.reduce((s, c) => s + c.clicks, 0)}</div><div class="hint">Klicks, keine Besuche</div></div>
     </div>
     <div class="card">
@@ -985,7 +987,7 @@ async function renderAds() {
     </div>
     <div class="card">
       <div class="card-head"><h2>Kampagnen</h2><span class="muted small">Gebiet, Laufzeit, Rotation</span></div>
-      ${data.campaigns.length ? `<div class="table-wrap"><table><thead><tr><th>Kampagne</th><th>Banner / Sponsor</th><th>Gebiet</th><th>Laufzeit</th><th>Rotation</th><th>Anzeigen</th><th>Klicks</th><th>Status</th><th></th></tr></thead><tbody>
+      ${data.campaigns.length ? `<div class="table-wrap"><table><thead><tr><th>Kampagne</th><th>Banner / Sponsor</th><th>Gebiet</th><th>Laufzeit</th><th>Rotation</th><th>Anzeigen</th><th>Klicks</th><th>Geräte</th><th>Vorschau</th><th>Status</th><th></th></tr></thead><tbody>
         ${data.campaigns.map(c => `<tr>
           <td><strong>${esc(c.name)}</strong></td>
           <td>${esc(c.banner_title)}<div class="muted small">${esc(c.sponsor_name)}</div></td>
@@ -994,8 +996,10 @@ async function renderAds() {
           <td>${c.rotation_seconds}s</td>
           <td class="mono">${c.impressions}</td>
           <td class="mono">${c.clicks}</td>
+          <td class="mono">${c.devices || 0}</td>
+          <td class="mono">${c.preview_count || 0}</td>
           <td>${c.active ? '<span class="badge badge-verified">aktiv</span>' : '<span class="badge badge-disabled">pausiert</span>'}</td>
-          <td class="actions"><button class="btn btn-sm" data-campaign-toggle="${c.id}" data-active="${c.active}">${c.active ? 'pausieren' : 'starten'}</button></td>
+          <td class="actions"><button class="btn btn-sm" data-campaign-preview="${c.id}">Vorschau</button><button class="btn btn-sm" data-campaign-toggle="${c.id}" data-active="${c.active}">${c.active ? 'pausieren' : 'starten'}</button></td>
         </tr>`).join('')}
       </tbody></table></div>` : '<p class="muted">Noch keine Kampagnen.</p>'}
       <div class="toolbar" style="margin-top:14px">
@@ -1009,6 +1013,7 @@ async function renderAds() {
         <button class="btn btn-primary" id="camp-create" ${data.banners.length ? '' : 'disabled'}>Kampagne anlegen</button>
       </div>
       <p class="muted small" style="margin-top:10px">Rotation: Innerhalb einer Stunde bekommt die Kampagne mit den wenigsten Anzeigen den Vorzug, bezogen auf ihr Gewicht. Abgelaufene, pausierte oder fehlende Kampagnen blenden den Werbebereich in der App vollständig aus.</p>
+      <p class="muted small">Anzeigen sind Banner, die die App wirklich ausgeliefert hat. Geräte sind verschiedene anonyme App-Kennungen mit mindestens einer Anzeige, keine Personen. Die Vorschau zeigt die Anzeige so, wie sie in der App erscheint, und wird getrennt gezählt.</p>
     </div>`;
 
   const refresh = () => renderAds();
@@ -1023,6 +1028,21 @@ async function renderAds() {
   document.querySelectorAll('[data-campaign-toggle]').forEach(b => b.addEventListener('click', async () => {
     await api(`/api/v1/admin/campaigns/${b.dataset.campaignToggle}`, { method: 'PATCH', body: { active: b.dataset.active !== '1' && b.dataset.active !== 'true' } });
     refresh();
+  }));
+  document.querySelectorAll('[data-campaign-preview]').forEach(b => b.addEventListener('click', async () => {
+    try {
+      const res = await api(`/api/v1/admin/campaigns/${b.dataset.campaignPreview}/preview`, { method: 'POST' });
+      const ad = res.ad || {};
+      const root = $('#modal-root');
+      root.innerHTML = `<div class="modal-backdrop"><div class="modal"><h2>Vorschau in der App</h2>
+        <div style="border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface-2,#f6f4ef)">
+          ${ad.imageUrl ? `<img src="${esc(ad.imageUrl)}" alt="${esc(ad.altText || '')}" style="width:100%;display:block">` : '<div class="muted small" style="padding:18px">Kein Bild hinterlegt.</div>'}
+          <div style="padding:10px 12px"><div class="muted small">Anzeige</div><strong>${esc(ad.title || '')}</strong><div class="muted small">${esc(ad.sponsor || '')}</div></div>
+        </div>
+        <p class="muted small">So erscheint der Banner in der App. Diese Vorschau zählt als Vorschau, nicht als Anzeige. Bisher ${res.previews} Vorschauen.</p>
+        <div class="modal-actions"><button class="btn btn-primary" id="preview-close">Schließen</button></div></div></div>`;
+      root.querySelector('#preview-close').addEventListener('click', () => { root.innerHTML = ''; refresh(); });
+    } catch (e) { toast(e.message, true); }
   }));
   $('#add-sponsor').addEventListener('click', async () => {
     const root = $('#modal-root');
@@ -1132,6 +1152,8 @@ async function renderStats(params) {
       <div class="stat accent"><div class="label">Anzeigen (Impressions)</div><div class="value">${ads.totals.impressions}</div><div class="hint">ausgelieferte Banner</div></div>
       <div class="stat"><div class="label">Klicks</div><div class="value">${ads.totals.clicks}</div><div class="hint">Klicks, keine Besuche</div></div>
       <div class="stat"><div class="label">Klickrate</div><div class="value">${ads.totals.ctr} %</div><div class="hint">Klicks je Anzeige</div></div>
+      <div class="stat"><div class="label">Aktive Geräte</div><div class="value">${ads.totals.devices || 0}</div><div class="hint">anonyme App-Kennungen mit Anzeige</div></div>
+      <div class="stat"><div class="label">Vorschau im Panel</div><div class="value">${ads.totals.previews || 0}</div><div class="hint">keine Anzeigen</div></div>
       <div class="stat"><div class="label">Kampagnen mit Daten</div><div class="value">${ads.byCampaign.length}</div><div class="hint">im gewählten Zeitraum</div></div>
     </div>
     <div class="grid grid-2">
@@ -1141,8 +1163,8 @@ async function renderStats(params) {
       </div>
       <div class="card">
         <div class="card-head"><h2>Nach Kampagne</h2><div class="page-actions"><a class="btn btn-sm" href="/api/v1/admin/stats/ads/export.csv?${q}">CSV</a><a class="btn btn-sm" href="/api/v1/admin/stats/ads/export.pdf?${q}">PDF</a></div></div>
-        ${ads.byCampaign.length ? `<div class="table-wrap"><table><thead><tr><th>Kampagne</th><th>Sponsor</th><th>Anzeigen</th><th>Klicks</th><th>Klickrate</th></tr></thead><tbody>
-          ${ads.byCampaign.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(c.sponsor)}</td><td class="mono">${c.impressions}</td><td class="mono">${c.clicks}</td><td class="mono">${c.ctr} %</td></tr>`).join('')}
+        ${ads.byCampaign.length ? `<div class="table-wrap"><table><thead><tr><th>Kampagne</th><th>Sponsor</th><th>Anzeigen</th><th>Klicks</th><th>Klickrate</th><th>Geräte</th><th>Vorschau</th></tr></thead><tbody>
+          ${ads.byCampaign.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(c.sponsor)}</td><td class="mono">${c.impressions}</td><td class="mono">${c.clicks}</td><td class="mono">${c.ctr} %</td><td class="mono">${c.devices || 0}</td><td class="mono">${c.previews || 0}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="muted">Keine Daten im Zeitraum.</p>'}
       </div>
     </div>
