@@ -799,6 +799,10 @@ async function renderSettings() {
           <label>Karten-Kachel-URL<input data-s="tile_url" value="${esc(s.tile_url)}"></label>
           <label>Karten-Attribution<input data-s="tile_attribution" value="${esc(s.tile_attribution)}"></label>
           <label class="full">Routendienst (optional, OSRM-kompatibel)<input data-s="route_service_url" value="${esc(s.route_service_url || '')}" placeholder="https://router.example.org"><span class="muted small">Leer lassen: Die App zeigt nur die Luftlinie und keine erfundenen Fahrzeiten. Eingetragen werden kann ein eigener OSRM-Server oder ein Anbieter mit freiem Kontingent. Die Anfrage geht dann vom Handy direkt an diesen Dienst.</span></label>
+          <label>Werbe-Popup in der App<select data-s="ad_popup_enabled"><option value="0" ${s.ad_popup_enabled !== '1' ? 'selected' : ''}>aus (Standard)</option><option value="1" ${s.ad_popup_enabled === '1' ? 'selected' : ''}>an</option></select></label>
+          <label>Popup: jeder wievielte App-Start<input type="number" min="1" max="50" data-s="ad_popup_every_n_starts" value="${esc(s.ad_popup_every_n_starts || '3')}"></label>
+          <label>Popup: Pause in Stunden<input type="number" min="0" max="720" data-s="ad_popup_cooldown_hours" value="${esc(s.ad_popup_cooldown_hours || '24')}"></label>
+          <label class="full"><span class="muted small">Das Popup zeigt die erste passende Kampagne, ist als Anzeige gekennzeichnet, zählt als echte Anzeige und lässt sich in der App dauerhaft abschalten. Standard ist aus.</span></label>
         </div>
       </div>
       <div class="card">
@@ -1126,9 +1130,10 @@ async function renderStats(params) {
   activeNav('stats');
   setTitle('Statistiken', '');
   const q = rangeQuery(params);
-  const [ads, locs] = await Promise.all([
+  const [ads, locs, active] = await Promise.all([
     api(`/api/v1/admin/stats/ads?${q}`),
     api(`/api/v1/admin/stats/locations?${q}`),
+    api(`/api/v1/admin/stats/active?${q}`),
   ]);
   const range = ads.range;
   const maxDay = Math.max(1, ...ads.byDay.map(d => d.impressions || 0));
@@ -1157,6 +1162,12 @@ async function renderStats(params) {
       <div class="stat"><div class="label">Kampagnen mit Daten</div><div class="value">${ads.byCampaign.length}</div><div class="hint">im gewählten Zeitraum</div></div>
     </div>
     <div class="grid grid-2">
+      <div class="card">
+        <div class="card-head"><h2>Aktive Nutzung</h2></div>
+        <div class="stat accent"><div class="label">Aktive Geräte</div><div class="value">${active.devices || 0}</div><div class="hint">verschiedene App-Kennungen, die die App im Zeitraum an mindestens einem Tag geöffnet haben. Nur mit Zustimmung, ohne Standort.</div></div>
+        <p class="muted small">Definition: eine Zeile je App-Kennung und Tag. Die Zahl ist die Anzahl verschiedener Kennungen im gewählten Zeitraum, nicht die Anzahl der Öffnungen. Öffnungen insgesamt: ${active.sessionsPerDay || 0}. Keine Werbe-Anzeigen, keine Personen.</p>
+        ${active.byDay && active.byDay.length ? `<div class="table-wrap"><table><thead><tr><th>Tag</th><th>Geräte</th></tr></thead><tbody>${active.byDay.map(d => `<tr><td>${esc(d.day)}</td><td class="mono">${d.devices}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">Keine Daten im Zeitraum. Ohne Zustimmung in der App wird nichts gezählt.</p>'}
+      </div>
       <div class="card">
         <div class="card-head"><h2>Anzeigen pro Tag</h2></div>
         ${ads.byDay.length ? `<div class="bars">${ads.byDay.map(d => `<div class="bar-row"><span class="small">${esc(d.day)}</span><span class="bar" style="width:${Math.round(((d.impressions || 0) / maxDay) * 100)}%"></span><span class="mono">${d.impressions}</span></div>`).join('')}</div>` : '<p class="muted">Keine Daten im Zeitraum.</p>'}

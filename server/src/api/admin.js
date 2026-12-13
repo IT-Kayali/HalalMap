@@ -7,7 +7,7 @@ import { hashPassword, verifyPassword, newToken, sha256 } from '../auth.js';
 import { validLat, validLng, haversineKm } from '../lib/geo.js';
 import { parseHHMM, fmtHHMM, rangesToDays } from '../lib/hours.js';
 import { allSettings, setSetting, getSetting, DEFAULT_SETTINGS, SECRET_SETTING_KEYS } from '../db.js';
-import { resolveRange, adStats, locationStats, pushStats, toCsvRows } from '../lib/stats.js';
+import { resolveRange, adStats, locationStats, pushStats, activeStats, toCsvRows } from '../lib/stats.js';
 import { sendMessage, fcmConfig, queueNewLocationMessage } from '../lib/push.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
 import { buildTablePdf } from '../lib/pdf.js';
@@ -982,6 +982,12 @@ export function registerAdminRoutes(db, { uploadDir }) {
 
 
   // ---------- Statistiken ----------
+  route('GET', '/api/v1/admin/stats/active', (ctx) => {
+    requireRole(ctx.user, 'viewer');
+    const range = resolveRange(ctx.query);
+    return { ...activeStats(db, range), range };
+  });
+
   route('GET', '/api/v1/admin/stats/ads', (ctx) => {
     requireRole(ctx.user, 'viewer');
     const range = resolveRange(ctx.query);

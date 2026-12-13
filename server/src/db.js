@@ -175,6 +175,15 @@ CREATE TABLE IF NOT EXISTS location_events (
   country TEXT,
   occurred_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS app_active (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  language TEXT,
+  country TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(session_id, day)
+);
 CREATE TABLE IF NOT EXISTS push_devices (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   token TEXT NOT NULL UNIQUE,
@@ -222,6 +231,7 @@ CREATE INDEX IF NOT EXISTS idx_ad_events_campaign ON ad_events (campaign_id, kin
 CREATE INDEX IF NOT EXISTS idx_loc_events_time ON location_events (occurred_at);
 CREATE INDEX IF NOT EXISTS idx_loc_events_location ON location_events (location_id, kind);
 CREATE INDEX IF NOT EXISTS idx_campaigns_active ON campaigns (active, scope);
+CREATE INDEX IF NOT EXISTS idx_app_active_day ON app_active (day);
 CREATE INDEX IF NOT EXISTS idx_push_devices_city ON push_devices (city);
 CREATE INDEX IF NOT EXISTS idx_push_messages_status ON push_messages (status, scheduled_at);
 
@@ -269,6 +279,10 @@ export const DEFAULT_SETTINGS = {
   route_service_url: '',
   version: '1.1.0',
   ads_enabled: '1',
+  // Werbe-Popup in der App: standardmäßig aus, Häufigkeit und Pause einstellbar
+  ad_popup_enabled: '0',
+  ad_popup_every_n_starts: '3',
+  ad_popup_cooldown_hours: '24',
   ads_rotation_seconds: '8',
   push_enabled: '0',
   push_radius_default_km: '10',

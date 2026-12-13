@@ -188,6 +188,20 @@ async function api(path, { method = 'GET', body, cookie, csrf = true } = {}) {
   const campRow = statsAfter.byCampaign[0] || {};
   ok(typeof campRow.devices === 'number' && typeof campRow.previews === 'number', 'je Kampagne werden Geräte und Vorschauen ausgewiesen');
 
+
+  console.log('\n[10] Aktive Nutzung und Werbe-Popup');
+  const cfg2 = await api('/api/v1/config');
+  ok(cfg2.json.adsPopup && cfg2.json.adsPopup.enabled === false, 'Werbe-Popup ist standardmäßig aus');
+  const ping1 = await api('/api/v1/app/ping', { method: 'POST', body: { sessionId: 'test-geraet-1', language: 'ar' } });
+  eq(ping1.status, 200, 'Ping wird angenommen');
+  await api('/api/v1/app/ping', { method: 'POST', body: { sessionId: 'test-geraet-1', language: 'ar' } });
+  await api('/api/v1/app/ping', { method: 'POST', body: { sessionId: 'test-geraet-2', language: 'de' } });
+  const act = (await api('/api/v1/admin/stats/active', { cookie })).json;
+  eq(act.devices, 2, 'zwei verschiedene App-Kennungen zählen als zwei Geräte, doppelte Pings nicht');
+  ok(Array.isArray(act.byDay), 'Tagesreihe vorhanden');
+  const pingNo = await api('/api/v1/app/ping', { method: 'POST', body: {} });
+  eq(pingNo.status, 400, 'Ping ohne Kennung wird abgelehnt');
+
   console.log(`\n=== Ergebnis: ${pass} Prüfungen bestanden, ${failures.length} fehlgeschlagen ===`);
   if (failures.length) { console.log('\nFehlgeschlagen:'); for (const f of failures) console.log(' - ' + f); process.exit(1); }
 })().catch(e => { console.error('Testlauf abgebrochen:', e); process.exit(1); });

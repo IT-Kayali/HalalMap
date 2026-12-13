@@ -197,6 +197,13 @@ class SettingsScreen extends StatelessWidget {
               value: state.analyticsAllowed,
               onChanged: (v) => state.setAnalytics(v),
             ),
+            SwitchListTile(
+              secondary: const Icon(Icons.campaign_outlined),
+              title: Text(l.t('adPopupSettings')),
+              subtitle: Text(state.adPopupOptOut ? l.t('adPopupOptOut') : l.t('adPopupAllow')),
+              value: !state.adPopupOptOut,
+              onChanged: (v) => v ? state.allowAdPopupAgain() : state.optOutAdPopup(),
+            ),
             ListTile(
               leading: const Icon(Icons.slideshow_outlined),
               title: Text(l.t('onboardingAgain')),

@@ -73,6 +73,19 @@ class ApiClient {
     return (ads: list, rotationSeconds: (data['rotationSeconds'] as num?)?.toInt() ?? 8);
   }
 
+  /// Meldet eine aktive Nutzung: eine Zeile pro App-Kennung und Tag, ohne Koordinaten.
+  /// Wird nur aufgerufen, wenn die Zustimmung zu Nutzungszahlen vorliegt.
+  Future<void> ping(String sessionId, String language) async {
+    if (!hasServer) return;
+    try {
+      await _client.post(
+        _uri('/api/v1/app/ping'),
+        headers: {'content-type': 'application/json'},
+        body: jsonEncode({'sessionId': sessionId, 'language': language}),
+      ).timeout(const Duration(seconds: 8));
+    } catch (_) {}
+  }
+
   /// Schickt Ereignisse (Werbe-Anzeigen, Klicks, Aufrufe) an den Server. Fehler werden bewusst
   /// verschluckt: die App darf dadurch nie blockieren.
   Future<void> sendEvents(String sessionId, List<Map<String, dynamic>> events, {String? city, String? country}) async {

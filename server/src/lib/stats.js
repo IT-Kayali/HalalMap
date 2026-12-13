@@ -128,3 +128,12 @@ export function toCsvRows(rows, columns) {
     return out;
   });
 }
+
+export function activeStats(db, { from, to }) {
+  const fromDay = String(from).slice(0, 10);
+  const toDay = String(to).slice(0, 10);
+  const devices = db.prepare('SELECT COUNT(DISTINCT session_id) AS c FROM app_active WHERE day >= ? AND day <= ?').get(fromDay, toDay).c || 0;
+  const byDay = db.prepare('SELECT day, COUNT(DISTINCT session_id) AS devices FROM app_active WHERE day >= ? AND day <= ? GROUP BY day ORDER BY day').all(fromDay, toDay);
+  const total = db.prepare('SELECT COUNT(*) AS c FROM app_active WHERE day >= ? AND day <= ?').get(fromDay, toDay).c || 0;
+  return { range: { from, to }, devices, sessionsPerDay: total, byDay };
+}

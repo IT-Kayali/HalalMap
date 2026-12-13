@@ -157,6 +157,12 @@ class L {
     'routeLoading': ['Route wird geladen …', 'Loading route …', 'جار تحميل الطريق …', 'Chargement de l\'itinéraire …'],
     'routeFailed': ['Route konnte nicht geladen werden', 'Could not load the route', 'تعذر تحميل الطريق', 'Impossible de charger l\'itinéraire'],
     'french': ['Französisch', 'French', 'الفرنسية', 'Français'],
+    'adLabel': ['Anzeige', 'Ad', 'إعلان', 'Publicité'],
+    'close': ['Schließen', 'Close', 'إغلاق', 'Fermer'],
+    'learnMore': ['Mehr erfahren', 'Learn more', 'المزيد', 'En savoir plus'],
+    'adPopupOptOut': ['Keine Werbe-Popups mehr', 'No more ad popups', 'لا مزيد من النوافذ الإعلانية', 'Plus de fenêtres publicitaires'],
+    'adPopupAllow': ['Werbe-Popups erlauben', 'Allow ad popups', 'السماح بالنوافذ الإعلانية', 'Autoriser les fenêtres publicitaires'],
+    'adPopupSettings': ['Werbe-Popups', 'Ad popups', 'النوافذ الإعلانية', 'Fenêtres publicitaires'],
   };
 
   static const List<String> weekdaysDe = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];

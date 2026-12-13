@@ -1,5 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:halalmap_app/ad_popup.dart';
 import 'package:halalmap_app/l10n.dart';
+import 'package:halalmap_app/state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:halalmap_app/models.dart';
 import 'package:halalmap_app/util.dart';
 
@@ -109,6 +113,37 @@ void main() {
           expect(v, isNot(k), reason: '$lang/$k fehlt');
         }
       }
+    });
+  });
+
+  group('Werbe-Popup', () {
+    testWidgets('zeigt Anzeige-Kennzeichnung und Abschaltmöglichkeit', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      await state.setLocale('de');
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: AdPopupDialog(state: state, ad: {
+            'campaignId': 1,
+            'title': 'Testkampagne',
+            'sponsor': 'Testsupport',
+            'imageUrl': '',
+            'targetUrl': 'https://example.org',
+          }),
+        ),
+      ));
+      await tester.pump();
+      expect(find.text('Anzeige'), findsOneWidget);
+      expect(find.text('Testkampagne'), findsOneWidget);
+      expect(find.text('Mehr erfahren'), findsOneWidget);
+      expect(find.text('Keine Werbe-Popups mehr'), findsOneWidget);
+    });
+
+    test('Popup ist ohne Freigabe im Admin aus', () {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      expect(state.adPopupEnabled, isFalse);
+      expect(state.takeAdPopup(), isNull);
     });
   });
 }

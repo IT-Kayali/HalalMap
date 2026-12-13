@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'ad_banner.dart';
+import 'ad_popup.dart';
 import 'push_service.dart';
 import 'screens/detail_screen.dart';
 import 'screens/discover_screen.dart';
@@ -87,6 +88,17 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  bool _popupChecked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _popupChecked) return;
+      _popupChecked = true;
+      await maybeShowAdPopup(context, widget.state);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

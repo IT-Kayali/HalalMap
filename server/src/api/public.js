@@ -4,6 +4,7 @@ import { haversineKm, parseBbox, bboxAround } from '../lib/geo.js';
 import { rangesToDays, isOpenAt, localParts } from '../lib/hours.js';
 import { allSettings, getSetting } from '../db.js';
 import { eligibleAds, serializeAd, resolveRegion } from '../lib/ads.js';
+import { nowIso } from '../lib/util.js';
 import { ingestEvents } from '../lib/events.js';
 
 const MAX_RESULTS = 500;
@@ -105,6 +106,11 @@ export function registerPublicRoutes(db) {
       contact: { email: s.contact_email, phone: s.contact_phone },
       map: { tileUrl: s.tile_url, attribution: s.tile_attribution },
       routing: { url: s.route_service_url || '' },
+      adsPopup: {
+        enabled: s.ad_popup_enabled === '1',
+        everyNStarts: Number(s.ad_popup_every_n_starts || 3),
+        cooldownHours: Number(s.ad_popup_cooldown_hours || 24),
+      },
       categories: cats,
       cities: cities.map(c => ({ name: c.name, country: c.country, lat: c.lat, lng: c.lng })),
     };
@@ -182,6 +188,19 @@ export function registerPublicRoutes(db) {
     return { location: serializeLocation(row, context, origin) };
   });
 
+
+  // Aktive Nutzung: eine Zeile pro anonymer App-Kennung und Tag. Keine Koordinaten,
+  // keine Geräte-IDs. Nur wenn die App die Zustimmung zu Nutzungszahlen hat.
+  route('POST', '/api/v1/app/ping', (ctx) => {
+    const sessionId = str(ctx.body && ctx.body.sessionId, 80);
+    if (!sessionId) throw new HttpError(400, 'bad_request', 'sessionId fehlt.');
+    const language = str(ctx.body && ctx.body.language, 8);
+    const country = str(ctx.body && ctx.body.country, 2) || 'DE';
+    const day = new Date().toISOString().slice(0, 10);
+    db.prepare('INSERT OR IGNORE INTO app_active (session_id, day, language, country, created_at) VALUES (?,?,?,?,?)')
+      .run(sessionId, day, language, country, nowIso());
+    return { ok: true };
+  });
 
   route('GET', '/api/v1/ads', (ctx) => {
     const s = allSettings(db);

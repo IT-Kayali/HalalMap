@@ -57,6 +57,13 @@ class AppState extends ChangeNotifier {
   /// Optionale, anonyme Nutzungszahlen (Standard: aus, bis zugestimmt wurde)
   bool analyticsAllowed = false;
 
+  /// Wie oft die App gestartet wurde (nur lokal, für die Popup-Häufigkeit)
+  int startCount = 0;
+
+  /// Lokale Abschaltung des Werbe-Popups
+  bool adPopupOptOut = false;
+  DateTime? adPopupLastShown;
+
   // Filter
   final Set<String> categoryFilter = {};
   bool openNowOnly = false;
@@ -90,6 +97,11 @@ class AppState extends ChangeNotifier {
     _prefs = await SharedPreferences.getInstance();
     onboarded = _prefs!.getBool('onboarded') ?? false;
     analyticsAllowed = _prefs!.getBool('analytics') ?? false;
+    adPopupOptOut = _prefs!.getBool('adPopupOptOut') ?? false;
+    final lastPopup = _prefs!.getString('adPopupLastShown');
+    if (lastPopup != null) adPopupLastShown = DateTime.tryParse(lastPopup);
+    startCount = (_prefs!.getInt('startCount') ?? 0) + 1;
+    await _prefs!.setInt('startCount', startCount);
     // Erster Start: Arabisch als Ausgangssprache, danach Englisch, Deutsch, Französisch.
     localeSetting = _prefs!.getString('locale') ?? 'ar';
     themeSetting = _prefs!.getString('theme') ?? 'system';
@@ -116,6 +128,8 @@ class AppState extends ChangeNotifier {
     }
     await load();
     unawaited(initPush());
+    // Aktive Nutzung nur mit Zustimmung: eine Zeile pro Tag, ohne Standort.
+    if (analyticsAllowed) unawaited(ApiClient(serverUrl).ping(sessionId, languageCode));
     // Nur wenn der Standort bereits erlaubt ist: leise zentrieren, kein Systemdialog.
     if (onboarded) unawaited(autoLocate());
   }
@@ -150,6 +164,44 @@ class AppState extends ChangeNotifier {
   Future<void> replayOnboarding() async {
     onboarded = false;
     await _prefs?.setBool('onboarded', false);
+    notifyListeners();
+  }
+
+  // ---- Werbe-Popup (Admin steuert, App entscheidet lokal über Häufigkeit) ----
+
+  Map<String, dynamic> get _popupConfig {
+    final raw = config['adsPopup'];
+    return raw is Map<String, dynamic> ? raw : const {};
+  }
+
+  bool get adPopupEnabled => _popupConfig['enabled'] == true;
+  int get adPopupEveryNStarts => ((_popupConfig['everyNStarts'] as num?)?.toInt() ?? 3).clamp(1, 50);
+  int get adPopupCooldownHours => ((_popupConfig['cooldownHours'] as num?)?.toInt() ?? 24).clamp(0, 720);
+
+  /// Nimmt eine Anzeige für das Popup, wenn alle Bedingungen erfüllt sind.
+  /// Sonst null. Wird nur einmal pro Start aufgerufen.
+  Map<String, dynamic>? takeAdPopup() {
+    if (!adPopupEnabled || adPopupOptOut || ads.isEmpty) return null;
+    if (startCount % adPopupEveryNStarts != 0) return null;
+    final last = adPopupLastShown;
+    if (last != null && DateTime.now().difference(last).inHours < adPopupCooldownHours) return null;
+    return ads.first;
+  }
+
+  Future<void> markAdPopupShown() async {
+    adPopupLastShown = DateTime.now();
+    await _prefs?.setString('adPopupLastShown', adPopupLastShown!.toIso8601String());
+  }
+
+  Future<void> optOutAdPopup() async {
+    adPopupOptOut = true;
+    await _prefs?.setBool('adPopupOptOut', true);
+    notifyListeners();
+  }
+
+  Future<void> allowAdPopupAgain() async {
+    adPopupOptOut = false;
+    await _prefs?.setBool('adPopupOptOut', false);
     notifyListeners();
   }
 
