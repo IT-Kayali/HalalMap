@@ -282,9 +282,27 @@ class AppState extends ChangeNotifier {
 
   /// Werbung passend zu Stadt oder Position laden. Ohne passende Kampagne bleibt die Liste leer
   /// und die App blendet den Werbebereich vollständig aus.
+  /// Nächste Stadt aus der Konfiguration (bis 40 km), rein auf dem Gerät berechnet.
+  String? _nearestCityName() {
+    if (!hasPosition || cities.isEmpty) return null;
+    CityInfo? best;
+    double bestKm = 41;
+    for (final c in cities) {
+      final km = distanceKm(userLat!, userLng!, c.lat, c.lng);
+      if (km <= 40 && km < bestKm) {
+        bestKm = km;
+        best = c;
+      }
+    }
+    return best?.name;
+  }
+
   Future<void> loadAds() async {
     try {
-      final result = await ApiClient(serverUrl).ads(city: selectedCity, lat: userLat, lng: userLng);
+      // Werbung wird nur nach Stadt, Region und Land ausgeliefert. Die Stadt wird
+      // bei Bedarf hier auf dem Gerät aus der Position bestimmt, damit keine
+      // Koordinaten für Werbung an den Server gehen.
+      final result = await ApiClient(serverUrl).ads(city: selectedCity ?? _nearestCityName());
       ads = result.ads;
       adRotationSeconds = result.rotationSeconds;
     } catch (_) {
