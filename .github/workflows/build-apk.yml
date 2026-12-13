@@ -55,7 +55,15 @@ jobs:
 
       - name: Debug-APK bauen
         working-directory: app
-        run: flutter build apk --debug
+        run: |
+          set +e
+          flutter build apk --debug 2>&1 | tee /tmp/build.log
+          code=${PIPESTATUS[0]}
+          if [ $code -ne 0 ]; then
+            echo "::error::flutter build apk fehlgeschlagen (Exit $code). Letzte Zeilen:"
+            tail -30 /tmp/build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit $code
+          fi
 
       - name: APK als Download bereitstellen
         uses: actions/upload-artifact@v4
