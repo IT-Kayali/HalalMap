@@ -1165,7 +1165,7 @@ async function renderStats(params) {
       <div class="card">
         <div class="card-head"><h2>Aktive Nutzung</h2></div>
         <div class="stat accent"><div class="label">Aktive Geräte</div><div class="value">${active.devices || 0}</div><div class="hint">verschiedene App-Kennungen, die die App im Zeitraum an mindestens einem Tag geöffnet haben. Nur mit Zustimmung, ohne Standort.</div></div>
-        <p class="muted small">Definition: eine Zeile je App-Kennung und Tag. Die Zahl ist die Anzahl verschiedener Kennungen im gewählten Zeitraum, nicht die Anzahl der Öffnungen. Öffnungen insgesamt: ${active.sessionsPerDay || 0}. Keine Werbe-Anzeigen, keine Personen.</p>
+        <p class="muted small">Definition: eine Zeile je App-Kennung und Tag, höchstens eine pro Tag. "Aktive Geräte" ist die Anzahl verschiedener Kennungen im Zeitraum. Die zweite Zahl sind Kennung-Tage im Zeitraum (${active.sessionsPerDay || 0}); das ist ausdrücklich nicht die Zahl der App-Öffnungen, weil Mehrfachöffnungen am selben Tag nicht gezählt werden. Keine Werbe-Anzeigen, keine Personen.</p>
         ${active.byDay && active.byDay.length ? `<div class="table-wrap"><table><thead><tr><th>Tag</th><th>Geräte</th></tr></thead><tbody>${active.byDay.map(d => `<tr><td>${esc(d.day)}</td><td class="mono">${d.devices}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">Keine Daten im Zeitraum. Ohne Zustimmung in der App wird nichts gezählt.</p>'}
       </div>
       <div class="card">
