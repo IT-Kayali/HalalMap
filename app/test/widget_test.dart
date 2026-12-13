@@ -1,0 +1,88 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:halalmap_app/l10n.dart';
+import 'package:halalmap_app/models.dart';
+import 'package:halalmap_app/util.dart';
+
+void main() {
+  group('Öffnungszeiten', () {
+    final hours = {
+      1: [const OpeningRange(660, 1320)],
+      5: [const OpeningRange(1080, 1560)], // 18:00 bis 02:00
+    };
+
+    test('erkennt geöffnet innerhalb der Zeiten', () {
+      final monday = DateTime(2026, 12, 14, 12, 0); // Montag
+      expect(isOpenAt(hours, monday), isTrue);
+    });
+
+    test('erkennt geschlossen außerhalb der Zeiten', () {
+      final monday = DateTime(2026, 12, 14, 8, 0);
+      expect(isOpenAt(hours, monday), isFalse);
+    });
+
+    test('erkennt Zeiten über Mitternacht am Folgetag', () {
+      final saturday = DateTime(2026, 12, 19, 1, 0); // nach Freitag 18:00–02:00
+      expect(isOpenAt(hours, saturday), isTrue);
+    });
+
+    test('ohne Öffnungszeiten gilt geschlossen', () {
+      expect(isOpenAt({}, DateTime(2026, 12, 14, 12, 0)), isFalse);
+    });
+  });
+
+  group('Entfernung', () {
+    test('Berlin–Hamburg liegt bei rund 255 km', () {
+      final km = distanceKm(52.52, 13.405, 53.5511, 9.9937);
+      expect(km, greaterThan(250));
+      expect(km, lessThan(260));
+    });
+
+    test('gleicher Punkt ergibt 0', () {
+      expect(distanceKm(52.52, 13.405, 52.52, 13.405), 0);
+    });
+  });
+
+  group('Modelle', () {
+    test('parst einen Standort inklusive Öffnungszeiten', () {
+      final location = AppLocation.fromJson({
+        'id': 7,
+        'name': 'Test Grill',
+        'category': 'restaurant',
+        'categoryName': {'de': 'Restaurant', 'en': 'Restaurant', 'ar': 'مطعم'},
+        'categoryColor': '#0E7C5A',
+        'address': {'street': 'Teststr. 1', 'postalCode': '10115', 'city': 'Berlin', 'country': 'DE'},
+        'lat': 52.5,
+        'lng': 13.4,
+        'openingHours': {
+          '1': [
+            {'open': 660, 'close': 1320},
+          ],
+        },
+        'hasOpeningHours': true,
+        'openNow': true,
+        'halal': {'status': 'verified', 'lastCheck': '2026-11-15', 'servesAlcohol': false, 'servesPork': false},
+        'images': <String>[],
+        'isDemo': true,
+      });
+      expect(location.name, 'Test Grill');
+      expect(location.addressLine, 'Teststr. 1, 10115, Berlin');
+      expect(location.openingHours[1]!.first.openLabel, '11:00');
+      expect(location.openingHours[1]!.first.closeLabel, '22:00');
+      expect(location.halal.servesAlcohol, isFalse);
+      expect(location.categoryName('ar'), 'مطعم');
+    });
+  });
+
+  group('Übersetzungen', () {
+    test('alle drei Sprachen liefern Text', () {
+      for (final lang in L.supported) {
+        final l = L(lang);
+        expect(l.t('tabMap'), isNotEmpty);
+        expect(l.t('halalVerified'), isNotEmpty);
+        expect(l.weekday(1), isNotEmpty);
+      }
+      expect(L('ar').isRtl, isTrue);
+      expect(L('de').isRtl, isFalse);
+    });
+  });
+}

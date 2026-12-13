@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HalalMap · Admin</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230E7C5A'/%3E%3Cpath d='M16 7c-5 0-9 3.6-9 8.4 0 4.4 3.2 7.6 8 7.6h1v2h2v-9h-2v5h-1c-3.3 0-6-2.3-6-5.6C9 11.4 12 9 16 9c2.6 0 4.8 1.2 5.8 3.2l1.8-.9C22.2 8.6 19.4 7 16 7z' fill='white'/%3E%3C/svg%3E">
+</head>
+<body>
+<div id="login-screen" class="login-screen hidden">
+  <form id="login-form" class="login-card" autocomplete="on">
+    <div class="brand brand-lg"><span class="brand-mark">H</span><div><strong>HalalMap</strong><small>Admin-Panel</small></div></div>
+    <h1>Anmelden</h1>
+    <p class="muted">Zugang nur für das Redaktionsteam.</p>
+    <label>E-Mail<input type="email" name="email" required autocomplete="username"></label>
+    <label>Passwort<input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="btn btn-primary btn-block" type="submit">Anmelden</button>
+    <p id="login-error" class="form-error hidden"></p>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">H</span><div><strong id="brand-name">HalalMap</strong><small>Admin-Panel</small></div></div>
+    <nav id="nav">
+      <a href="#/dashboard" data-view="dashboard"><span class="ico">▤</span>Dashboard</a>
+      <a href="#/locations" data-view="locations"><span class="ico">◉</span>Standorte</a>
+      <a href="#/checks" data-view="checks"><span class="ico">✓</span>Prüfungen</a>
+      <a href="#/reports" data-view="reports"><span class="ico">!</span>Meldungen</a>
+      <a href="#/ads" data-view="ads"><span class="ico">◆</span>Werbung</a>
+      <a href="#/stats" data-view="stats"><span class="ico">▦</span>Statistiken</a>
+      <a href="#/push" data-view="push"><span class="ico">✉</span>Push</a>
+      <a href="#/categories" data-view="categories"><span class="ico">◈</span>Kategorien</a>
+      <a href="#/cities" data-view="cities"><span class="ico">⌂</span>Städte</a>
+      <a href="#/users" data-view="users" data-admin-only><span class="ico">☰</span>Benutzer</a>
+      <a href="#/audit" data-view="audit"><span class="ico">≡</span>Protokoll</a>
+      <a href="#/settings" data-view="settings" data-admin-only><span class="ico">⚙</span>Einstellungen</a>
+    </nav>
+    <div class="sidebar-foot">
+      <div id="who" class="who"></div>
+      <button id="logout" class="btn btn-ghost btn-sm">Abmelden</button>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <button id="menu-toggle" class="btn btn-ghost btn-sm menu-toggle" aria-label="Menü">☰</button>
+      <h1 id="page-title">Dashboard</h1>
+      <div id="page-actions" class="page-actions"></div>
+    </header>
+    <div id="view" class="view"></div>
+  </main>
+</div>
+<div id="toast" class="toast hidden"></div>
+<div id="modal-root"></div>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

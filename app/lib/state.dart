@@ -1,0 +1,480 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api.dart';
+import 'push_service.dart';
+import 'l10n.dart';
+import 'models.dart';
+import 'util.dart';
+
+class AppStateScope extends InheritedNotifier<AppState> {
+  const AppStateScope({super.key, required AppState state, required super.child}) : super(notifier: state);
+
+  static AppState of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<AppStateScope>();
+    assert(scope != null, 'AppStateScope fehlt im Widget-Baum');
+    return scope!.notifier!;
+  }
+}
+
+class AppState extends ChangeNotifier {
+  SharedPreferences? _prefs;
+
+  String localeSetting = 'system';
+  String themeSetting = 'system';
+  String serverUrl = '';
+  double? radiusKm;
+  String? selectedCity;
+  Set<int> favoriteIds = {};
+  final Map<int, AppLocation> favoriteSnapshots = {};
+
+  List<AppLocation> all = [];
+  Map<String, dynamic> config = {};
+  List<Category> categories = [];
+  List<CityInfo> cities = [];
+  bool loading = true;
+  bool usingDemo = true;
+  String? loadError;
+
+  String sessionId = '';
+  bool pushEnabled = false;
+  bool pushReady = false;
+  String? pushError;
+  double pushRadiusKm = 10;
+  String? pushToken;
+  List<Map<String, dynamic>> ads = [];
+  int adRotationSeconds = 8;
+  double? userLat;
+  double? userLng;
+  bool locationDenied = false;
+
+  // Filter
+  final Set<String> categoryFilter = {};
+  bool openNowOnly = false;
+  bool certifiedOnly = false;
+  bool noAlcoholOnly = false;
+  bool noPorkOnly = false;
+  String query = '';
+  String sort = 'distance';
+
+  L get l => L(localeSetting == 'system' ? _systemLang : localeSetting);
+
+  String get _systemLang {
+    final code = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
+    return L.supported.contains(code) ? code : 'de';
+  }
+
+  String get languageCode => localeSetting == 'system' ? _systemLang : localeSetting;
+
+  ThemeMode get themeMode => switch (themeSetting) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+
+  bool get hasPosition => userLat != null && userLng != null;
+
+  /// Öffentlicher Auslöser für Neuzeichnen (z. B. nach Filteränderung aus einem Bottom-Sheet).
+  void refresh() => notifyListeners();
+
+  Future<void> init() async {
+    _prefs = await SharedPreferences.getInstance();
+    localeSetting = _prefs!.getString('locale') ?? 'system';
+    themeSetting = _prefs!.getString('theme') ?? 'system';
+    serverUrl = _prefs!.getString('serverUrl') ?? '';
+    radiusKm = _prefs!.getDouble('radius');
+    selectedCity = _prefs!.getString('city');
+    favoriteIds = (_prefs!.getStringList('favorites') ?? []).map(int.tryParse).whereType<int>().toSet();
+    pushEnabled = _prefs!.getBool('pushEnabled') ?? false;
+    pushRadiusKm = _prefs!.getDouble('pushRadiusKm') ?? 10;
+    sessionId = _prefs!.getString('sessionId') ?? '';
+    if (sessionId.isEmpty) {
+      sessionId = 'app-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${(1000 + DateTime.now().millisecond).toRadixString(36)}';
+      await _prefs!.setString('sessionId', sessionId);
+    }
+    final snapshots = _prefs!.getString('favoriteSnapshots');
+    if (snapshots != null) {
+      try {
+        final decoded = jsonDecode(snapshots) as Map<String, dynamic>;
+        decoded.forEach((key, value) {
+          final id = int.tryParse(key);
+          if (id != null && value is Map<String, dynamic>) favoriteSnapshots[id] = AppLocation.fromJson(value);
+        });
+      } catch (_) {}
+    }
+    await load();
+    unawaited(initPush());
+  }
+
+  /// Push vorbereiten: Firebase initialisieren (nur wenn beim Build Werte übergeben wurden)
+  /// und ein bereits erlaubtes Gerät beim Server anmelden.
+  Future<void> initPush() async {
+    pushReady = await PushService.init();
+    if (!pushReady) {
+      notifyListeners();
+      return;
+    }
+    if (pushEnabled) {
+      await _registerDevice();
+    }
+    notifyListeners();
+  }
+
+  Future<bool> enablePush() async {
+    final allowed = await PushService.requestPermission();
+    if (!allowed) {
+      pushError = PushService.lastError ?? 'permission_denied';
+      notifyListeners();
+      return false;
+    }
+    pushEnabled = true;
+    await _prefs?.setBool('pushEnabled', true);
+    final ok = await _registerDevice();
+    notifyListeners();
+    return ok;
+  }
+
+  Future<void> disablePush() async {
+    pushEnabled = false;
+    await _prefs?.setBool('pushEnabled', false);
+    if (pushToken != null) {
+      try {
+        await ApiClient(serverUrl).deletePushDevice(pushToken!);
+      } catch (_) {}
+    }
+    await PushService.deleteToken();
+    pushToken = null;
+    notifyListeners();
+  }
+
+  Future<bool> _registerDevice() async {
+    final token = await PushService.token();
+    if (token == null) {
+      pushError = PushService.lastError ?? 'no_token';
+      return false;
+    }
+    pushToken = token;
+    try {
+      await ApiClient(serverUrl).registerPushDevice(
+        token: token,
+        language: languageCode,
+        radiusKm: pushRadiusKm,
+        city: selectedCity,
+        lat: userLat,
+        lng: userLng,
+      );
+      pushError = null;
+      return true;
+    } catch (e) {
+      pushError = e.toString();
+      return false;
+    }
+  }
+
+  Future<void> updatePushRadius(double km) async {
+    pushRadiusKm = km;
+    await _prefs?.setDouble('pushRadiusKm', km);
+    if (pushEnabled && pushToken != null) {
+      try {
+        await ApiClient(serverUrl).updatePushPreferences(token: pushToken!, radiusKm: km);
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  Future<void> syncPushPreferences() async {
+    if (!pushEnabled || pushToken == null) return;
+    try {
+      await ApiClient(serverUrl).updatePushPreferences(
+        token: pushToken!,
+        radiusKm: pushRadiusKm,
+        city: selectedCity,
+        language: languageCode,
+        lat: userLat,
+        lng: userLng,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> load() async {
+    loading = true;
+    loadError = null;
+    notifyListeners();
+    final api = ApiClient(serverUrl);
+    try {
+      if (api.hasServer) {
+        final cfg = await api.config();
+        final locations = await api.locations();
+        config = cfg;
+        all = _withDistances(locations);
+        usingDemo = false;
+      } else {
+        throw ApiException('demo');
+      }
+    } catch (e) {
+      final demo = await ApiClient.demoData();
+      config = demo.config;
+      all = _withDistances(demo.locations);
+      usingDemo = true;
+      loadError = serverUrl.trim().isEmpty ? null : e.toString();
+    }
+    final rawCategories = (config['categories'] as List?) ?? const [];
+    categories = rawCategories.whereType<Map<String, dynamic>>().map(Category.fromJson).toList();
+    final rawCities = (config['cities'] as List?) ?? const [];
+    cities = rawCities.whereType<Map<String, dynamic>>().map(CityInfo.fromJson).toList();
+    loading = false;
+    notifyListeners();
+    unawaited(loadAds());
+  }
+
+  /// Werbung passend zu Stadt oder Position laden. Ohne passende Kampagne bleibt die Liste leer
+  /// und die App blendet den Werbebereich vollständig aus.
+  Future<void> loadAds() async {
+    try {
+      final result = await ApiClient(serverUrl).ads(city: selectedCity, lat: userLat, lng: userLng);
+      ads = result.ads;
+      adRotationSeconds = result.rotationSeconds;
+    } catch (_) {
+      ads = [];
+    }
+    notifyListeners();
+  }
+
+  /// Ereignis erfassen (Werbe-Anzeige, Klick, Aufruf). Fehler dürfen die App nie stören.
+  void track(String type, {int? locationId, int? campaignId}) {
+    final event = <String, dynamic>{'type': type};
+    if (locationId != null) event['locationId'] = locationId;
+    if (campaignId != null) event['campaignId'] = campaignId;
+    final city = selectedCity ?? (all.isNotEmpty ? null : null);
+    unawaited(ApiClient(serverUrl).sendEvents(sessionId, [event], city: city));
+  }
+
+  List<AppLocation> _withDistances(List<AppLocation> source) {
+    return source.map((loc) {
+      if (!hasPosition) return loc.copyWith(openNow: isOpenAt(loc.openingHours, DateTime.now()));
+      return loc.copyWith(
+        distanceKm: distanceKm(userLat!, userLng!, loc.lat, loc.lng),
+        openNow: isOpenAt(loc.openingHours, DateTime.now()),
+      );
+    }).toList();
+  }
+
+  void _recompute() {
+    all = _withDistances(all);
+    notifyListeners();
+  }
+
+  Future<bool> requestLocation() async {
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        locationDenied = true;
+        notifyListeners();
+        return false;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        locationDenied = true;
+        notifyListeners();
+        return false;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 12)),
+      );
+      userLat = pos.latitude;
+      userLng = pos.longitude;
+      locationDenied = false;
+      selectedCity = null;
+      _prefs?.remove('city');
+      _recompute();
+      return true;
+    } catch (_) {
+      locationDenied = true;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void setCity(String? city) {
+    selectedCity = city;
+    if (city == null) {
+      _prefs?.remove('city');
+    } else {
+      _prefs?.setString('city', city);
+    }
+    notifyListeners();
+  }
+
+  Future<void> setLocale(String value) async {
+    localeSetting = value;
+    await _prefs?.setString('locale', value);
+    notifyListeners();
+  }
+
+  Future<void> setTheme(String value) async {
+    themeSetting = value;
+    await _prefs?.setString('theme', value);
+    notifyListeners();
+  }
+
+  Future<void> setServerUrl(String value) async {
+    serverUrl = value.trim();
+    await _prefs?.setString('serverUrl', serverUrl);
+    await load();
+    unawaited(initPush());
+  }
+
+  Future<void> setRadius(double? value) async {
+    radiusKm = value;
+    if (value == null) {
+      await _prefs?.remove('radius');
+    } else {
+      await _prefs?.setDouble('radius', value);
+    }
+    notifyListeners();
+  }
+
+  void setQuery(String value) {
+    query = value;
+    notifyListeners();
+  }
+
+  void setSort(String value) {
+    sort = value;
+    notifyListeners();
+  }
+
+  void toggleCategory(String key) {
+    if (categoryFilter.contains(key)) {
+      categoryFilter.remove(key);
+    } else {
+      categoryFilter.add(key);
+    }
+    notifyListeners();
+  }
+
+  void toggleFlag(String name) {
+    switch (name) {
+      case 'openNow':
+        openNowOnly = !openNowOnly;
+      case 'certified':
+        certifiedOnly = !certifiedOnly;
+      case 'noAlcohol':
+        noAlcoholOnly = !noAlcoholOnly;
+      case 'noPork':
+        noPorkOnly = !noPorkOnly;
+    }
+    notifyListeners();
+  }
+
+  void resetFilters() {
+    categoryFilter.clear();
+    openNowOnly = false;
+    certifiedOnly = false;
+    noAlcoholOnly = false;
+    noPorkOnly = false;
+    radiusKm = null;
+    query = '';
+    _prefs?.remove('radius');
+    notifyListeners();
+  }
+
+  bool get hasActiveFilters =>
+      categoryFilter.isNotEmpty || openNowOnly || certifiedOnly || noAlcoholOnly || noPorkOnly || radiusKm != null || query.isNotEmpty;
+
+  List<AppLocation> get visible {
+    final q = query.trim().toLowerCase();
+    var list = all.where((loc) {
+      if (categoryFilter.isNotEmpty && !categoryFilter.contains(loc.category)) return false;
+      if (openNowOnly && loc.openNow != true) return false;
+      if (certifiedOnly && (loc.halal.certificate == null || loc.halal.certificate!.isEmpty)) return false;
+      if (noAlcoholOnly && loc.halal.servesAlcohol != false) return false;
+      if (noPorkOnly && loc.halal.servesPork != false) return false;
+      if (radiusKm != null && loc.distanceKm != null && loc.distanceKm! > radiusKm!) return false;
+      if (selectedCity != null && loc.city != selectedCity) return false;
+      if (q.isNotEmpty) {
+        final haystack = [
+          loc.name,
+          loc.city,
+          loc.postalCode ?? '',
+          loc.street ?? '',
+          loc.cuisine ?? '',
+          loc.categoryName(languageCode),
+          loc.description ?? '',
+        ].join(' ').toLowerCase();
+        if (!haystack.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+    switch (sort) {
+      case 'name':
+        list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      case 'city':
+        list.sort((a, b) => a.city.compareTo(b.city));
+      default:
+        if (hasPosition) {
+          list.sort((a, b) => (a.distanceKm ?? 1e9).compareTo(b.distanceKm ?? 1e9));
+        } else {
+          list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        }
+    }
+    return list;
+  }
+
+  bool isFavorite(int id) => favoriteIds.contains(id);
+
+  Future<void> toggleFavorite(AppLocation loc) async {
+    if (favoriteIds.contains(loc.id)) {
+      favoriteIds.remove(loc.id);
+      favoriteSnapshots.remove(loc.id);
+    } else {
+      favoriteIds.add(loc.id);
+      favoriteSnapshots[loc.id] = loc;
+      track('favorite_add', locationId: loc.id);
+    }
+    await _prefs?.setStringList('favorites', favoriteIds.map((e) => e.toString()).toList());
+    await _prefs?.setString('favoriteSnapshots', jsonEncode(favoriteSnapshots.map((k, v) => MapEntry(k.toString(), v.toJson()))));
+    notifyListeners();
+  }
+
+  List<AppLocation> get favorites {
+    final list = <AppLocation>[];
+    for (final id in favoriteIds) {
+      final live = all.where((l) => l.id == id).toList();
+      if (live.isNotEmpty) {
+        list.add(live.first);
+      } else if (favoriteSnapshots[id] != null) {
+        list.add(favoriteSnapshots[id]!);
+      }
+    }
+    return list;
+  }
+
+  AppLocation? byId(int id) {
+    for (final loc in all) {
+      if (loc.id == id) return loc;
+    }
+    return favoriteSnapshots[id];
+  }
+
+  Future<AppLocation?> refreshLocation(int id) async {
+    final api = ApiClient(serverUrl);
+    if (!api.hasServer) return byId(id);
+    try {
+      final loc = await api.location(id, lat: userLat, lng: userLng);
+      return loc.copyWith(openNow: isOpenAt(loc.openingHours, DateTime.now()));
+    } catch (_) {
+      return byId(id);
+    }
+  }
+
+  Future<void> report(int id, String message) async {
+    await ApiClient(serverUrl).reportError(id, message);
+  }
+}

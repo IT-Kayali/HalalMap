@@ -1,0 +1,274 @@
+import { route, HttpError } from '../router.js';
+import { sendJson, str, toFloat } from '../lib/util.js';
+import { haversineKm, parseBbox, bboxAround } from '../lib/geo.js';
+import { rangesToDays, isOpenAt, localParts } from '../lib/hours.js';
+import { allSettings, getSetting } from '../db.js';
+import { eligibleAds, serializeAd, resolveRegion } from '../lib/ads.js';
+import { ingestEvents } from '../lib/events.js';
+
+const MAX_RESULTS = 500;
+const MAX_CANDIDATES = 2000;
+
+function serializeLocation(row, ctx, origin) {
+  const days = rangesToDays(ctx.hoursByLoc.get(row.id) || []);
+  const hoursOut = {};
+  let hasHours = false;
+  for (const k of ['0', '1', '2', '3', '4', '5', '6']) {
+    hoursOut[k] = days[k].map(r => ({ open: r.open, close: r.close }));
+    if (days[k].length) hasHours = true;
+  }
+  const openNow = hasHours ? isOpenAt(days, ctx.parts) : null;
+  const images = (ctx.imagesByLoc.get(row.id) || []).map(i => i.url);
+  const cert = row.cert_name || row.cert_issuer || row.cert_valid_until
+    ? (row.cert_public ? { name: row.cert_name, issuer: row.cert_issuer, validUntil: row.cert_valid_until } : null)
+    : null;
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category_key,
+    categoryName: { de: row.cat_de, en: row.cat_en, ar: row.cat_ar },
+    categoryColor: row.cat_color,
+    cuisine: row.cuisine,
+    description: row.description,
+    address: {
+      street: row.street,
+      postalCode: row.postal_code,
+      city: row.city,
+      country: row.country,
+    },
+    lat: row.lat,
+    lng: row.lng,
+    phone: row.phone,
+    website: row.website,
+    social: {
+      instagram: row.instagram,
+      facebook: row.facebook,
+      tiktok: row.tiktok,
+    },
+    logoUrl: row.logo_url,
+    images,
+    openingHours: hoursOut,
+    hasOpeningHours: hasHours,
+    openNow,
+    halal: {
+      status: row.status,
+      lastCheck: row.last_check_at,
+      certificate: cert,
+      servesAlcohol: row.serves_alcohol === null ? null : !!row.serves_alcohol,
+      servesPork: row.serves_pork === null ? null : !!row.serves_pork,
+    },
+    priceRange: row.price_range,
+    distanceKm: origin ? Math.round(haversineKm(origin.lat, origin.lng, row.lat, row.lng) * 100) / 100 : null,
+    isDemo: !!row.is_demo,
+    updatedAt: row.updated_at,
+  };
+}
+
+function loadContext(db, rows) {
+  const ids = rows.map(r => r.id);
+  const hoursByLoc = new Map();
+  const imagesByLoc = new Map();
+  if (ids.length) {
+    const ph = ids.map(() => '?').join(',');
+    for (const h of db.prepare(`SELECT location_id, weekday, open_min, close_min FROM opening_hours WHERE location_id IN (${ph}) ORDER BY weekday, open_min`).all(...ids)) {
+      if (!hoursByLoc.has(h.location_id)) hoursByLoc.set(h.location_id, []);
+      hoursByLoc.get(h.location_id).push(h);
+    }
+    for (const i of db.prepare(`SELECT location_id, url FROM location_images WHERE location_id IN (${ph}) ORDER BY sort, id`).all(...ids)) {
+      if (!imagesByLoc.has(i.location_id)) imagesByLoc.set(i.location_id, []);
+      imagesByLoc.get(i.location_id).push(i);
+    }
+  }
+  const settings = allSettings(db);
+  return { hoursByLoc, imagesByLoc, parts: localParts(settings.timezone || 'Europe/Berlin') };
+}
+
+const BASE_SELECT = `SELECT l.*, c.key AS category_key, c.name_de AS cat_de, c.name_en AS cat_en, c.name_ar AS cat_ar, c.color AS cat_color
+  FROM locations l JOIN categories c ON c.id = l.category_id`;
+
+export function registerPublicRoutes(db) {
+  route('GET', '/api/v1/health', () => ({ ok: true, time: new Date().toISOString() }));
+
+  route('GET', '/api/v1/config', () => {
+    const s = allSettings(db);
+    const cats = db.prepare('SELECT key,name_de,name_en,name_ar,icon,color FROM categories WHERE active = 1 ORDER BY sort, id').all();
+    const cities = db.prepare('SELECT name,country,lat,lng FROM cities WHERE active = 1 ORDER BY name').all();
+    const countries = db.prepare("SELECT DISTINCT country FROM cities WHERE active = 1").all().map(r => r.country);
+    return {
+      appName: s.app_name,
+      version: s.version,
+      defaultLanguage: s.default_language,
+      languages: ['de', 'en', 'ar'],
+      supportedCountries: countries.length ? countries : String(s.supported_countries).split(','),
+      maintenance: { active: s.maintenance_mode === '1', text: s.maintenance_text || '' },
+      legal: { imprint: s.imprint, privacy: s.privacy },
+      contact: { email: s.contact_email, phone: s.contact_phone },
+      map: { tileUrl: s.tile_url, attribution: s.tile_attribution },
+      categories: cats,
+      cities: cities.map(c => ({ name: c.name, country: c.country, lat: c.lat, lng: c.lng })),
+    };
+  });
+
+  route('GET', '/api/v1/categories', () => {
+    const cats = db.prepare('SELECT key,name_de,name_en,name_ar,icon,color FROM categories WHERE active = 1 ORDER BY sort, id').all();
+    return { categories: cats };
+  });
+
+  route('GET', '/api/v1/cities', () => {
+    const cities = db.prepare('SELECT name,country,lat,lng FROM cities WHERE active = 1 ORDER BY name').all();
+    const counts = db.prepare("SELECT city, COUNT(*) AS c FROM locations WHERE published = 1 AND status = 'verified' GROUP BY city").all();
+    const byCity = new Map(counts.map(r => [r.city, r.c]));
+    return { cities: cities.map(c => ({ name: c.name, country: c.country, lat: c.lat, lng: c.lng, locationCount: byCity.get(c.name) || 0 })) };
+  });
+
+  route('GET', '/api/v1/locations', (ctx) => {
+    const q = ctx.query;
+    const where = ["l.published = 1", "l.status = 'verified'"];
+    const params = [];
+    const bbox = parseBbox(q.bbox);
+    const lat = toFloat(q.lat);
+    const lng = toFloat(q.lng);
+    const radiusKm = toFloat(q.radius);
+    if (bbox) {
+      where.push('l.lat >= ? AND l.lat <= ? AND l.lng >= ? AND l.lng <= ?');
+      params.push(bbox.minLat, bbox.maxLat, bbox.minLng, bbox.maxLng);
+    } else if (lat !== null && lng !== null && radiusKm) {
+      const b = bboxAround(lat, lng, Math.min(radiusKm, 200));
+      where.push('l.lat >= ? AND l.lat <= ? AND l.lng >= ? AND l.lng <= ?');
+      params.push(b.minLat, b.maxLat, b.minLng, b.maxLng);
+    }
+    const city = str(q.city, 120);
+    if (city) { where.push('l.city = ?'); params.push(city); }
+    const cats = String(q.category || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 10);
+    if (cats.length) { where.push(`c.key IN (${cats.map(() => '?').join(',')})`); params.push(...cats); }
+    const term = str(q.q, 120);
+    if (term) {
+      const like = `%${term}%`;
+      where.push('(l.name LIKE ? OR l.city LIKE ? OR l.postal_code LIKE ? OR l.street LIKE ? OR l.cuisine LIKE ? OR l.description LIKE ?)');
+      params.push(like, like, like, like, like, like);
+    }
+    if (q.certified === '1') where.push("l.cert_name IS NOT NULL AND l.cert_name <> ''");
+    if (q.no_alcohol === '1') where.push('l.serves_alcohol = 0');
+    if (q.no_pork === '1') where.push('l.serves_pork = 0');
+    const ids = String(q.ids || '').split(',').map(v => Number.parseInt(v, 10)).filter(Number.isFinite).slice(0, 200);
+    if (ids.length) { where.push(`l.id IN (${ids.map(() => '?').join(',')})`); params.push(...ids); }
+
+    const sql = `${BASE_SELECT} WHERE ${where.join(' AND ')} ORDER BY l.name LIMIT ${MAX_CANDIDATES}`;
+    const rows = db.prepare(sql).all(...params);
+    const context = loadContext(db, rows);
+    const origin = lat !== null && lng !== null ? { lat, lng } : null;
+    let items = rows.map(r => serializeLocation(r, context, origin));
+    if (origin && radiusKm) items = items.filter(i => i.distanceKm <= radiusKm);
+    if (q.open_now === '1') items = items.filter(i => i.openNow === true);
+    const sort = String(q.sort || (origin ? 'distance' : 'name'));
+    if (sort === 'distance' && origin) items.sort((a, b) => (a.distanceKm - b.distanceKm) || a.name.localeCompare(b.name, 'de'));
+    else items.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    const offset = Math.max(0, Number.parseInt(q.offset || '0', 10) || 0);
+    const limit = Math.min(MAX_RESULTS, Math.max(1, Number.parseInt(q.limit || '200', 10) || 200));
+    const total = items.length;
+    return { total, count: Math.min(limit, Math.max(0, total - offset)), locations: items.slice(offset, offset + limit), generatedAt: new Date().toISOString() };
+  });
+
+  route('GET', '/api/v1/locations/:id', (ctx) => {
+    const id = Number.parseInt(ctx.params.id, 10);
+    if (!Number.isFinite(id)) throw new HttpError(400, 'bad_id', 'Ungültige ID');
+    const row = db.prepare(`${BASE_SELECT} WHERE l.id = ? AND l.published = 1 AND l.status = 'verified'`).get(id);
+    if (!row) throw new HttpError(404, 'not_found', 'Standort nicht gefunden');
+    const context = loadContext(db, [row]);
+    const lat = toFloat(ctx.query.lat);
+    const lng = toFloat(ctx.query.lng);
+    const origin = lat !== null && lng !== null ? { lat, lng } : null;
+    return { location: serializeLocation(row, context, origin) };
+  });
+
+
+  route('GET', '/api/v1/ads', (ctx) => {
+    const s = allSettings(db);
+    if (s.ads_enabled !== '1') return { ads: [], rotationSeconds: Number(s.ads_rotation_seconds || 8), enabled: false };
+    const lat = toFloat(ctx.query.lat);
+    const lng = toFloat(ctx.query.lng);
+    let city = str(ctx.query.city, 120);
+    if (!city && lat !== null && lng !== null) {
+      const nearest = db.prepare('SELECT name, lat, lng FROM cities WHERE active = 1').all()
+        .map(c => ({ name: c.name, km: haversineKm(lat, lng, c.lat, c.lng) }))
+        .filter(c => c.km <= 40)
+        .sort((a, b) => a.km - b.km)[0];
+      if (nearest) city = nearest.name;
+    }
+    const country = str(ctx.query.country, 2) || 'DE';
+    const region = resolveRegion(db, city);
+    const rotationSeconds = Number(s.ads_rotation_seconds || 8);
+    const ads = eligibleAds(db, { city, region, country }).slice(0, 6).map(c => serializeAd(c, rotationSeconds));
+    return { ads, rotationSeconds, enabled: ads.length > 0, context: { city, region, country } };
+  });
+
+  route('POST', '/api/v1/events', (ctx) => {
+    const body = ctx.body || {};
+    const city = str(body.city, 120);
+    const country = str(body.country, 2) || 'DE';
+    return ingestEvents(db, { sessionId: String(body.sessionId || ''), events: body.events, city, country });
+  });
+
+  route('POST', '/api/v1/push/devices', (ctx) => {
+    const body = ctx.body || {};
+    const token = str(body.token, 400);
+    if (!token || token.length < 20) throw new HttpError(400, 'bad_token', 'Gerätekennung fehlt.');
+    const language = ['de', 'en', 'ar'].includes(body.language) ? body.language : 'de';
+    const radius = toFloat(body.radiusKm);
+    const lat = toFloat(body.lat);
+    const lng = toFloat(body.lng);
+    const city = str(body.city, 120);
+    const country = (str(body.country, 2) || 'DE').toUpperCase();
+    const platform = ['android', 'ios', 'web'].includes(body.platform) ? body.platform : 'android';
+    const existing = db.prepare('SELECT id FROM push_devices WHERE token = ?').get(token);
+    const now = new Date().toISOString();
+    if (existing) {
+      db.prepare(`UPDATE push_devices SET platform = ?, language = ?, radius_km = ?, city = ?, country = ?, lat = ?, lng = ?, enabled = 1, last_seen_at = ? WHERE id = ?`)
+        .run(platform, language, radius, city, country, lat, lng, now, existing.id);
+      return { ok: true, id: existing.id, updated: true };
+    }
+    const info = db.prepare(`INSERT INTO push_devices (token, platform, language, radius_km, city, country, lat, lng, enabled, created_at, last_seen_at)
+      VALUES (?,?,?,?,?,?,?,?,1,?,?)`).run(token, platform, language, radius, city, country, lat, lng, now, now);
+    return { ok: true, id: Number(info.lastInsertRowid), updated: false };
+  });
+
+  route('PUT', '/api/v1/push/devices/preferences', (ctx) => {
+    const body = ctx.body || {};
+    const token = str(body.token, 400);
+    if (!token) throw new HttpError(400, 'bad_token', 'Gerätekennung fehlt.');
+    const device = db.prepare('SELECT * FROM push_devices WHERE token = ?').get(token);
+    if (!device) throw new HttpError(404, 'not_found', 'Gerät nicht registriert.');
+    const sets = { last_seen_at: new Date().toISOString() };
+    if (body.enabled !== undefined) sets.enabled = body.enabled ? 1 : 0;
+    if (body.radiusKm !== undefined) sets.radius_km = toFloat(body.radiusKm, null);
+    if (body.city !== undefined) sets.city = str(body.city, 120);
+    if (body.language !== undefined && ['de', 'en', 'ar'].includes(body.language)) sets.language = body.language;
+    if (body.lat !== undefined) sets.lat = toFloat(body.lat, null);
+    if (body.lng !== undefined) sets.lng = toFloat(body.lng, null);
+    const cols = Object.keys(sets);
+    db.prepare(`UPDATE push_devices SET ${cols.map(c => `${c} = ?`).join(', ')} WHERE id = ?`).run(...cols.map(c => sets[c]), device.id);
+    const updated = db.prepare('SELECT enabled, radius_km, city, language FROM push_devices WHERE id = ?').get(device.id);
+    return { ok: true, enabled: !!updated.enabled, radiusKm: updated.radius_km, city: updated.city, language: updated.language };
+  });
+
+  route('DELETE', '/api/v1/push/devices', (ctx) => {
+    const token = str((ctx.body || {}).token, 400);
+    if (!token) throw new HttpError(400, 'bad_token', 'Gerätekennung fehlt.');
+    db.prepare('DELETE FROM push_devices WHERE token = ?').run(token);
+    return { ok: true };
+  });
+
+  route('POST', '/api/v1/reports', (ctx) => {
+    const body = ctx.body || {};
+    const locationId = Number.parseInt(body.locationId, 10);
+    const message = str(body.message, 2000);
+    const contact = str(body.contact, 200);
+    if (!Number.isFinite(locationId)) throw new HttpError(400, 'bad_location', 'Standort fehlt');
+    if (!message || message.length < 5) throw new HttpError(400, 'bad_message', 'Bitte beschreibe das Problem (mindestens 5 Zeichen).');
+    const loc = db.prepare('SELECT id FROM locations WHERE id = ?').get(locationId);
+    if (!loc) throw new HttpError(404, 'not_found', 'Standort nicht gefunden');
+    db.prepare('INSERT INTO reports (location_id, message, contact, created_at) VALUES (?,?,?,?)')
+      .run(locationId, message, contact, new Date().toISOString());
+    return { ok: true };
+  });
+}
