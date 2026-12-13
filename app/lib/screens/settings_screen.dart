@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../push_service.dart';
 import '../sheets.dart';
 import '../state.dart';
 import '../theme.dart';
+import '../util.dart';
 
 class SettingsScreen extends StatelessWidget {
   final AppState state;
@@ -158,14 +160,17 @@ class SettingsScreen extends StatelessWidget {
               title: Text(state.usingDemo ? l.t('demoData') : state.serverUrl),
               subtitle: Text(state.usingDemo ? l.t('demoBanner') : l.t('saved')),
             ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.dns_outlined),
-              title: Text(l.t('serverUrl')),
-              subtitle: Text(state.serverUrl.isEmpty ? l.t('serverUrlHint') : state.serverUrl),
-              trailing: const Icon(Icons.edit_outlined),
-              onTap: () => _editServer(context),
-            ),
+            // Server-Adresse nur in Entwicklungs-Builds sichtbar, nicht für Endnutzer.
+            if (kDebugMode) ...[
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.dns_outlined),
+                title: Text(l.t('serverUrl')),
+                subtitle: Text(state.serverUrl.isEmpty ? l.t('serverUrlHint') : state.serverUrl),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: () => _editServer(context),
+              ),
+            ],
           ]),
         ),
         const SizedBox(height: 16),
@@ -197,13 +202,6 @@ class SettingsScreen extends StatelessWidget {
               value: state.analyticsAllowed,
               onChanged: (v) => state.setAnalytics(v),
             ),
-            SwitchListTile(
-              secondary: const Icon(Icons.campaign_outlined),
-              title: Text(l.t('adPopupSettings')),
-              subtitle: Text(state.adPopupOptOut ? l.t('adPopupOptOut') : l.t('adPopupAllow')),
-              value: !state.adPopupOptOut,
-              onChanged: (v) => v ? state.allowAdPopupAgain() : state.optOutAdPopup(),
-            ),
             ListTile(
               leading: const Icon(Icons.slideshow_outlined),
               title: Text(l.t('onboardingAgain')),
@@ -215,11 +213,13 @@ class SettingsScreen extends StatelessWidget {
                 leading: const Icon(Icons.mail_outline),
                 title: Text(l.t('contactUs')),
                 subtitle: Text(contact['email'] as String),
+                trailing: const Icon(Icons.open_in_new),
+                onTap: () => openEmail(contact['email'] as String),
               ),
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: Text(l.t('version')),
-              subtitle: Text('1.0.0 (1)'),
+              subtitle: Text('1.3.0 (4)'),
             ),
           ]),
         ),

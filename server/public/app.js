@@ -1196,8 +1196,8 @@ async function renderStats(params) {
     </div>
     <div class="card">
       <div class="card-head"><h2>Je Standort</h2><div class="page-actions"><a class="btn btn-sm" href="/api/v1/admin/stats/locations/export.csv?${q}">CSV</a><a class="btn btn-sm" href="/api/v1/admin/stats/locations/export.pdf?${q}">PDF</a></div></div>
-      <p class="muted small">Erfasst werden Klicks und Aufrufe in der App. Das sind keine Besuche im Laden und keine Reservierungen.</p>
-      ${locs.locations.length ? `<div class="table-wrap"><table><thead><tr><th>Standort</th><th>Stadt</th><th>Pin-Klicks</th><th>Detailaufrufe</th><th>Route</th><th>Telefon</th><th>Website</th><th>Favoriten</th></tr></thead><tbody>
+      <p class="muted small">Erfasst werden Klicks und Aufrufe in der App. Das sind keine Besuche im Laden und keine Reservierungen. "Vorschau (Pin-Klick)" zählt, wie oft die Schnellansicht eines Standorts geöffnet wurde; sie wird nur mit Einwilligung gezählt und ist nicht öffentlich sichtbar.</p>
+      ${locs.locations.length ? `<div class="table-wrap"><table><thead><tr><th>Standort</th><th>Stadt</th><th>Vorschau (Pin-Klick)</th><th>Detailaufrufe</th><th>Route</th><th>Telefon</th><th>Website</th><th>Favoriten</th></tr></thead><tbody>
         ${locs.locations.map(l => `<tr><td><a href="#/locations/${l.id}">${esc(l.name)}</a><div class="bar" style="width:${Math.round(((l.detail_view || 0) / maxClicks) * 100)}%;margin-top:4px"></div></td><td>${esc(l.city)}</td>
           <td class="mono">${l.pin_click}</td><td class="mono">${l.detail_view}</td><td class="mono">${l.route_click}</td>
           <td class="mono">${l.phone_click}</td><td class="mono">${l.website_click}</td><td class="mono">${l.favorite_add}</td></tr>`).join('')}

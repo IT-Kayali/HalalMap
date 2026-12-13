@@ -74,6 +74,12 @@ Future<void> openPhone(String phone) async {
   await _launch(Uri(scheme: 'tel', path: phone.replaceAll(' ', '')));
 }
 
+Future<void> openEmail(String address) async {
+  final clean = address.trim();
+  if (clean.isEmpty) return;
+  await _launch(Uri(scheme: 'mailto', path: clean));
+}
+
 Future<void> openSocial(String url) async {
   var normalized = url.trim();
   if (!normalized.startsWith('http')) normalized = 'https://$normalized';

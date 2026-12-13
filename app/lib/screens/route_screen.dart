@@ -172,17 +172,16 @@ class _RouteScreenState extends State<RouteScreen> {
                     ])
                   else
                     Row(children: [
-                      _metric(theme, Icons.straighten_rounded, l.t('routeDistance'), _distanceText()),
+                      _metric(theme, Icons.straighten_rounded, _serviceAvailable ? l.t('routeDistance') : l.t('routeDirect'), _distanceText()),
                       const SizedBox(width: 24),
                       if (_seconds != null) _metric(theme, Icons.schedule_rounded, l.t('routeDuration'), _durationText()),
                     ]),
                   const SizedBox(height: 8),
-                  Text(
-                    !_serviceAvailable
-                        ? l.t('routeNoService')
-                        : (_error != null ? l.t('routeFailed') : l.t('routeDirect')),
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.4),
-                  ),
+                  if (_error != null)
+                    Text(
+                      l.t('routeFailed'),
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.4),
+                    ),
                   const SizedBox(height: 14),
                   Row(children: [
                     Expanded(

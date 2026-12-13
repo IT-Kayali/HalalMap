@@ -97,13 +97,6 @@ class AdPopupDialog extends StatelessWidget {
                   child: Text(l.t('learnMore')),
                 ),
               ),
-              TextButton(
-                onPressed: () async {
-                  await state.optOutAdPopup();
-                  if (context.mounted) Navigator.of(context).pop();
-                },
-                child: Text(l.t('adPopupOptOut')),
-              ),
             ]),
           ),
         ],

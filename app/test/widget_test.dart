@@ -120,7 +120,7 @@ void main() {
   });
 
   group('Werbe-Popup', () {
-    testWidgets('zeigt Anzeige-Kennzeichnung und Abschaltmöglichkeit', (tester) async {
+    testWidgets('zeigt Anzeige-Kennzeichnung, ist schließbar und hat keinen Dauer-Aus-Schalter', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final state = AppState();
       await state.setLocale('de');
@@ -139,7 +139,9 @@ void main() {
       expect(find.text('Anzeige'), findsOneWidget);
       expect(find.text('Testkampagne'), findsOneWidget);
       expect(find.text('Mehr erfahren'), findsOneWidget);
-      expect(find.text('Keine Werbe-Popups mehr'), findsOneWidget);
+      // Pflicht-Popup: kein dauerhaftes Abschalten für Endnutzer
+      expect(find.text('Keine Werbe-Popups mehr'), findsNothing);
+      expect(find.byIcon(Icons.close), findsOneWidget);
     });
 
     test('Popup ist ohne Freigabe im Admin aus', () {

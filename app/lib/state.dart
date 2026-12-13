@@ -60,8 +60,6 @@ class AppState extends ChangeNotifier {
   /// Wie oft die App gestartet wurde (nur lokal, für die Popup-Häufigkeit)
   int startCount = 0;
 
-  /// Lokale Abschaltung des Werbe-Popups
-  bool adPopupOptOut = false;
   DateTime? adPopupLastShown;
 
   // Filter
@@ -97,7 +95,6 @@ class AppState extends ChangeNotifier {
     _prefs = await SharedPreferences.getInstance();
     onboarded = _prefs!.getBool('onboarded') ?? false;
     analyticsAllowed = _prefs!.getBool('analytics') ?? false;
-    adPopupOptOut = _prefs!.getBool('adPopupOptOut') ?? false;
     final lastPopup = _prefs!.getString('adPopupLastShown');
     if (lastPopup != null) adPopupLastShown = DateTime.tryParse(lastPopup);
     startCount = (_prefs!.getInt('startCount') ?? 0) + 1;
@@ -181,7 +178,7 @@ class AppState extends ChangeNotifier {
   /// Nimmt eine Anzeige für das Popup, wenn alle Bedingungen erfüllt sind.
   /// Sonst null. Wird nur einmal pro Start aufgerufen.
   Map<String, dynamic>? takeAdPopup() {
-    if (!adPopupEnabled || adPopupOptOut || ads.isEmpty) return null;
+    if (!adPopupEnabled || ads.isEmpty) return null;
     if (startCount % adPopupEveryNStarts != 0) return null;
     final last = adPopupLastShown;
     if (last != null && DateTime.now().difference(last).inHours < adPopupCooldownHours) return null;
@@ -191,18 +188,6 @@ class AppState extends ChangeNotifier {
   Future<void> markAdPopupShown() async {
     adPopupLastShown = DateTime.now();
     await _prefs?.setString('adPopupLastShown', adPopupLastShown!.toIso8601String());
-  }
-
-  Future<void> optOutAdPopup() async {
-    adPopupOptOut = true;
-    await _prefs?.setBool('adPopupOptOut', true);
-    notifyListeners();
-  }
-
-  Future<void> allowAdPopupAgain() async {
-    adPopupOptOut = false;
-    await _prefs?.setBool('adPopupOptOut', false);
-    notifyListeners();
   }
 
   Future<void> setAnalytics(bool allowed) async {

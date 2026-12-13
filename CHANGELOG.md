@@ -1,5 +1,10 @@
 ## 1.3.0 – 13.12.2026
 
+- Server-Adresse ist in der App nicht mehr für Endnutzer sichtbar; sie bleibt nur in Entwicklungs-Builds einstellbar, Demo-Daten bleiben der Rückfall.
+- Werbe-Popup ist Pflicht, wenn es im Admin eingeschaltet ist: kein dauerhafter Aus-Schalter in der App, weiterhin schließbar. Nutzungszahlen bleiben freiwillig.
+- Kontaktadresse ist antippbar und öffnet das E-Mail-Programm.
+- Routenansicht ohne Admin-Hinweis; ohne Routendienst steht dort kurz "Luftlinie" als Beschriftung der Strecke.
+- Vorschau-Aufrufe je Standort (Pin-Klick) nur im Admin-Panel, nicht in der App und nicht in der öffentlichen Schnittstelle.
 - Kartenkompass über den Kartenknöpfen: Nadel zeigt die tatsächliche Kartendrehung an, ein Tippen richtet die Karte wieder nach Norden aus.
 - Straßenroute in der App: Die App fragt den eigenen Server, der Server den eingetragenen Routendienst (OSRM oder OpenRouteService). Der Anbieter-Schlüssel bleibt serverseitig, wird nie an die App ausgeliefert und ist aus Sicherungen ausgenommen. Ohne eingetragenen Dienst bleibt es bei der Luftlinie mit klarem Hinweis; der Knopf "In Karten-App öffnen" bleibt.
 - Admin: Anbieter, Adresse und Schlüssel des Routendienstes einstellbar.
