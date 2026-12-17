@@ -1186,13 +1186,13 @@ export function registerAdminRoutes(db, { uploadDir }) {
     const range = resolveRange(ctx.query);
     const stats = locationStats(db, range);
     const rows = toCsvRows(stats.locations, [
-      ['name', 'Standort'], ['city', 'Stadt'], ['country', 'Land'], ['pin_click', 'Pin_Klicks'],
+      ['name', 'Standort'], ['city', 'Stadt'], ['country', 'Land'], ['pin_click', 'Schnellansichten'],
       ['detail_view', 'Detailaufrufe'], ['route_click', 'Routen_Klicks'], ['phone_click', 'Telefon_Klicks'],
       ['website_click', 'Website_Klicks'], ['favorite_add', 'Favoriten'],
     ]);
     audit(db, ctx.user, 'export', 'stats_locations', null, `${range.from} bis ${range.to}`);
     return {
-      __raw: toCsv(rows, ['Standort', 'Stadt', 'Land', 'Pin_Klicks', 'Detailaufrufe', 'Routen_Klicks', 'Telefon_Klicks', 'Website_Klicks', 'Favoriten'], ';', true),
+      __raw: toCsv(rows, ['Standort', 'Stadt', 'Land', 'Schnellansichten', 'Detailaufrufe', 'Routen_Klicks', 'Telefon_Klicks', 'Website_Klicks', 'Favoriten'], ';', true),
       __filename: `standortstatistik-${range.from.slice(0, 10)}-${range.to.slice(0, 10)}.csv`,
       __contentType: 'text/csv; charset=utf-8',
     };

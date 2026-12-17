@@ -89,7 +89,7 @@ async function api(path, { method = 'GET', body, cookie, csrf = true } = {}) {
   ok(entry && entry.detail_view === 1, 'Standortzeile zählt genau einen Detailaufruf', entry);
   const locCsv = await fetch(`${BASE}/api/v1/admin/stats/locations/export.csv?range=7d`, { headers: { cookie } });
   const locCsvText = await locCsv.text();
-  ok(locCsvText.includes('Standort;Stadt;Land;Pin_Klicks'), 'Standort-CSV korrekt');
+  ok(locCsvText.includes('Standort;Stadt;Land;Schnellansichten'), 'Standort-CSV korrekt');
 
   console.log('\n[5] Sponsoren, Banner, Kampagnen');
   const sponsor = await api('/api/v1/admin/sponsors', { method: 'POST', cookie, body: { name: 'Test Sponsor', contactName: 'Test', email: 'test@example.com' } });
