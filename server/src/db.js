@@ -235,6 +235,30 @@ CREATE INDEX IF NOT EXISTS idx_app_active_day ON app_active (day);
 CREATE INDEX IF NOT EXISTS idx_push_devices_city ON push_devices (city);
 CREATE INDEX IF NOT EXISTS idx_push_messages_status ON push_messages (status, scheduled_at);
 
+-- Meldungen aus der App: Hinweise zu einem Standort oder Vorschläge für neue Orte.
+CREATE TABLE IF NOT EXISTS tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL DEFAULT 'change' CHECK (kind IN ('closed','change','new','add')),
+  location_id INTEGER,
+  location_name TEXT,
+  name TEXT,
+  address TEXT,
+  city TEXT,
+  lat REAL,
+  lng REAL,
+  category_id INTEGER,
+  message TEXT NOT NULL,
+  contact TEXT,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','in_progress','done','rejected')),
+  admin_note TEXT,
+  handled_by TEXT,
+  handled_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets (status, created_at);
+CREATE INDEX IF NOT EXISTS idx_tickets_location ON tickets (location_id);
+
 `;
 
 function ensureColumn(db, table, column, ddl) {
@@ -256,9 +280,30 @@ export function openDb(file) {
   ensureColumn(db, 'push_messages', 'body_ar', 'TEXT');
   ensureColumn(db, 'push_deliveries', 'location_id', 'INTEGER');
   ensureColumn(db, 'campaigns', 'preview_count', 'INTEGER NOT NULL DEFAULT 0');
+  // Herkunft jeder Zeile (OSM, Website, Telefonat, Besuch) und wer ein Zertifikat geprüft hat.
+  ensureColumn(db, 'locations', 'source', 'TEXT');
+  ensureColumn(db, 'locations', 'source_url', 'TEXT');
+  ensureColumn(db, 'locations', 'cert_checked_by', 'TEXT');
+  ensureColumn(db, 'location_images', 'caption', 'TEXT');
+  migrateReportsToTickets(db);
   migrateSecretsOutOfSettings(db, file);
   try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_push_delivery_location ON push_deliveries (location_id, device_id) WHERE location_id IS NOT NULL'); } catch { /* bestand */ }
   return db;
+}
+
+/// Alte Meldungen (Tabelle reports) einmalig in das Ticket-System übernehmen.
+function migrateReportsToTickets(db) {
+  const count = db.prepare('SELECT COUNT(*) AS c FROM tickets').get().c;
+  if (count > 0) return;
+  let rows = [];
+  try { rows = db.prepare('SELECT * FROM reports').all(); } catch { return; }
+  if (!rows.length) return;
+  const ins = db.prepare(`INSERT INTO tickets (kind, location_id, location_name, message, contact, status, created_at, updated_at)
+    VALUES ('change', ?, (SELECT name FROM locations WHERE id = ?), ?, ?, ?, ?, ?)`);
+  for (const r of rows) {
+    const status = ['new', 'in_progress', 'done'].includes(r.status) ? r.status : 'new';
+    ins.run(r.location_id, r.location_id, r.message, r.contact, status, r.created_at, r.created_at);
+  }
 }
 
 export const DEFAULT_SETTINGS = {

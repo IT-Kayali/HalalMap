@@ -10,6 +10,8 @@ import { allSettings, setSetting, getSetting, DEFAULT_SETTINGS, SECRET_SETTING_K
 import { resolveRange, adStats, locationStats, pushStats, activeStats, toCsvRows } from '../lib/stats.js';
 import { sendMessage, fcmConfig, queueNewLocationMessage } from '../lib/push.js';
 import { parseCsv, toCsv } from '../lib/csv.js';
+import { buildXlsx, parseXlsx } from '../lib/xlsx.js';
+import { readZip } from '../lib/zip.js';
 import { buildTablePdf } from '../lib/pdf.js';
 import { serializeAd } from '../lib/ads.js';
 
@@ -46,6 +48,9 @@ function adminLocation(db, id) {
     lastCheckAt: row.last_check_at, nextCheckAt: row.next_check_at, internalNotes: row.internal_notes,
     certName: row.cert_name, certIssuer: row.cert_issuer, certNumber: row.cert_number,
     certValidUntil: row.cert_valid_until, certPublic: !!row.cert_public, certDocumentUrl: row.cert_document_url,
+    source: row.source, sourceUrl: row.source_url, certCheckedBy: row.cert_checked_by,
+    photoCount: images.length + (row.logo_url ? 1 : 0),
+    openTickets: db.prepare("SELECT COUNT(*) AS c FROM tickets WHERE location_id = ? AND status IN ('new','in_progress')").get(id).c,
     servesAlcohol: row.serves_alcohol === null ? null : !!row.serves_alcohol,
     servesPork: row.serves_pork === null ? null : !!row.serves_pork,
     priceRange: row.price_range, isDemo: !!row.is_demo, createdAt: row.created_at, updatedAt: row.updated_at,
@@ -77,6 +82,7 @@ const TEXT_FIELDS = [
   ['instagram', 'instagram', 200], ['facebook', 'facebook', 200], ['tiktok', 'tiktok', 200],
   ['logoUrl', 'logo_url', 500], ['internalNotes', 'internal_notes', 8000], ['certName', 'cert_name', 200],
   ['certIssuer', 'cert_issuer', 200], ['certNumber', 'cert_number', 120], ['certDocumentUrl', 'cert_document_url', 500],
+  ['source', 'source', 60], ['sourceUrl', 'source_url', 500], ['certCheckedBy', 'cert_checked_by', 120],
   ['priceRange', 'price_range', 20], ['country', 'country', 2],
 ];
 
@@ -173,10 +179,12 @@ function listQuery(db, q, forExport = false) {
 
 const CSV_HEADER = ['Name', 'Kategorie', 'Stadt', 'Land', 'Strasse', 'PLZ', 'Breitengrad', 'Laengengrad', 'Telefon', 'Website',
   'Kueche', 'Beschreibung', 'Pruefstatus', 'Letzte_Pruefung', 'Naechste_Pruefung', 'Alkohol', 'Schweinefleisch',
-  'Zertifikat', 'Zertifizierer', 'Zertifikat_gueltig_bis', 'Oeffnungszeiten', 'Interne_Notizen'];
+  'Zertifikat', 'Zertifizierer', 'Zertifikat_gueltig_bis', 'Oeffnungszeiten', 'Interne_Notizen',
+  'Quelle', 'Quelle_URL', 'Zertifikat_geprueft_von'];
 const CSV_KEYS = ['name', 'category', 'city', 'country', 'street', 'postal_code', 'lat', 'lng', 'phone', 'website',
   'cuisine', 'description', 'status', 'last_check_at', 'next_check_at', 'serves_alcohol', 'serves_pork',
-  'cert_name', 'cert_issuer', 'cert_valid_until', 'opening_hours', 'internal_notes'];
+  'cert_name', 'cert_issuer', 'cert_valid_until', 'opening_hours', 'internal_notes',
+  'source', 'source_url', 'cert_checked_by'];
 const HEADER_ALIASES = {
   name: ['name', 'standort', 'restaurant'], category: ['kategorie', 'category'], city: ['stadt', 'city'],
   country: ['land', 'country'], street: ['strasse', 'straße', 'street', 'adresse'], postal_code: ['plz', 'postal_code', 'postleitzahl'],
@@ -188,6 +196,8 @@ const HEADER_ALIASES = {
   cert_name: ['zertifikat', 'cert_name'], cert_issuer: ['zertifizierer', 'cert_issuer'],
   cert_valid_until: ['zertifikat_gueltig_bis', 'zertifikat_gültig_bis', 'cert_valid_until'],
   opening_hours: ['oeffnungszeiten', 'öffnungszeiten', 'opening_hours'], internal_notes: ['interne_notizen', 'internal_notes', 'notizen'],
+  source: ['quelle', 'source', 'herkunft'], source_url: ['quelle_url', 'quell_url', 'source_url', 'quelllink'],
+  cert_checked_by: ['zertifikat_geprueft_von', 'zertifikat_geprüft_von', 'cert_checked_by', 'zertifikat_pruefer'],
 };
 const STATUS_ALIASES = {
   'prüfung ausstehend': 'pending', 'pruefung ausstehend': 'pending', 'ausstehend': 'pending', 'pending': 'pending',
@@ -195,6 +205,13 @@ const STATUS_ALIASES = {
   'erneute prüfung erforderlich': 'recheck', 'erneute prüfung': 'recheck', 'recheck': 'recheck',
   'deaktiviert': 'disabled', 'disabled': 'disabled', 'inaktiv': 'disabled',
 };
+
+const TICKET_KIND_LABEL = { closed: 'geschlossen', change: 'Änderung', new: 'neu eröffnet', add: 'hinzufügen' };
+const TICKET_STATUS_LABEL = { new: 'neu', in_progress: 'in Arbeit', done: 'erledigt', rejected: 'abgelehnt' };
+const XLSX_LOCATION_HEADER = ['Nr', 'Name', 'Kategorie', 'Stadt', 'Land', 'Strasse', 'PLZ', 'Breitengrad', 'Laengengrad',
+  'Telefon', 'Website', 'Kueche', 'Beschreibung', 'Pruefstatus', 'Letzte_Pruefung', 'Naechste_Pruefung', 'Alkohol',
+  'Schweinefleisch', 'Zertifikat', 'Zertifizierer', 'Zertifikat_Nr', 'Zertifikat_gueltig_bis', 'Zertifikat_geprueft_von',
+  'Quelle', 'Quelle_URL', 'Fotos', 'Offene_Meldungen', 'Oeffnungszeiten', 'Interne_Notizen'];
 
 function hoursToText(rows) {
   const days = rangesToDays(rows);
@@ -218,6 +235,93 @@ function hoursFromText(text) {
     }
   }
   return rows;
+}
+
+
+/// Findet eine Kategorie über Schlüssel, deutschen, englischen oder arabischen Namen,
+/// auch mit ae/oe/ue statt Umlauten ("Baeckerei" → baeckerei).
+function findCategory(db, raw) {
+  const value = String(raw || '').trim();
+  if (!value) return null;
+  const lower = value.toLowerCase();
+  const direct = db.prepare('SELECT id FROM categories WHERE key = ? OR lower(name_de) = ? OR lower(name_en) = ?').get(lower, lower, lower);
+  if (direct) return direct;
+  const norm = v => String(v || '').toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '');
+  const wanted = norm(value);
+  for (const c of db.prepare('SELECT id, key, name_de, name_en, name_ar FROM categories').all()) {
+    if ([c.key, c.name_de, c.name_en].some(v => norm(v) === wanted)) return { id: c.id };
+  }
+  return null;
+}
+
+/// Importiert Standorte aus einer Tabelle (CSV oder Excel). Gibt eine Zusammenfassung zurück.
+function importLocationTable(db, parsed, dryRun, user) {
+  if (!parsed.rows.length) throw new HttpError(400, 'empty_table', 'Die Datei enthält keine Datenzeilen.');
+  const headerMap = {};
+  for (const key of CSV_KEYS) {
+    const aliases = HEADER_ALIASES[key] || [key];
+    const found = parsed.header.find(h => aliases.includes(String(h).trim().toLowerCase()));
+    if (found) headerMap[key] = found;
+  }
+  if (!headerMap.name || !headerMap.city) throw new HttpError(400, 'bad_header', 'Die Tabelle braucht mindestens die Spalten Name und Stadt.');
+  const result = { created: 0, updated: 0, skipped: 0, errors: [], dryRun: !!dryRun };
+  let index = 1;
+  for (const row of parsed.rows) {
+    index += 1;
+    const get = k => (headerMap[k] ? String(row[headerMap[k]] || '').trim() : '');
+    const name = get('name');
+    const city = get('city');
+    if (!name || !city) { result.skipped += 1; result.errors.push(`Zeile ${index}: Name oder Stadt fehlt.`); continue; }
+    const cat = findCategory(db, get('category'));
+    if (!cat) { result.skipped += 1; result.errors.push(`Zeile ${index}: unbekannte Kategorie "${get('category')}".`); continue; }
+    const lat = toFloat(get('lat'), null);
+    const lng = toFloat(get('lng'), null);
+    if (lat === null || lng === null || !validLat(lat) || !validLng(lng)) { result.skipped += 1; result.errors.push(`Zeile ${index}: Koordinaten fehlen oder sind ungültig.`); continue; }
+    const statusRaw = get('status').toLowerCase();
+    const status = STATUS_ALIASES[statusRaw] || (STATUSES.includes(statusRaw) ? statusRaw : 'pending');
+    const existing = db.prepare('SELECT * FROM locations WHERE lower(name) = lower(?) AND lower(city) = lower(?)').get(name, city);
+    const values = {
+      name, city, lat, lng, category_id: cat.id, status,
+      country: (get('country') || 'DE').slice(0, 2).toUpperCase(),
+      street: get('street') || null, postal_code: get('postal_code') || null, phone: get('phone') || null,
+      website: get('website') || null, cuisine: get('cuisine') || null, description: get('description') || null,
+      last_check_at: get('last_check_at') || null, next_check_at: get('next_check_at') || null,
+      serves_alcohol: triBool(get('serves_alcohol')), serves_pork: triBool(get('serves_pork')),
+      cert_name: get('cert_name') || null, cert_issuer: get('cert_issuer') || null,
+      cert_valid_until: get('cert_valid_until') || null, internal_notes: get('internal_notes') || null,
+      published: status === 'verified' ? 1 : 0,
+    };
+    // Herkunft nur setzen, wenn sie in der Datei steht; sonst bleibt ein vorhandener Wert erhalten.
+    if (get('source')) values.source = get('source');
+    else if (!existing) values.source = null;
+    if (get('source_url')) values.source_url = get('source_url');
+    if (get('cert_checked_by')) values.cert_checked_by = get('cert_checked_by');
+    if (existing) {
+      // Bei vorhandenen Zeilen nur überschreiben, was in der Datei gefüllt ist.
+      for (const key of ['street', 'postal_code', 'phone', 'website', 'cuisine', 'description', 'last_check_at', 'next_check_at', 'cert_name', 'cert_issuer', 'cert_valid_until', 'internal_notes']) {
+        if (values[key] === null) delete values[key];
+      }
+    }
+    const hours = hoursFromText(get('opening_hours'));
+    if (dryRun) { if (existing) result.updated += 1; else result.created += 1; continue; }
+    const now = nowIso();
+    const cols = Object.keys(values);
+    if (existing) {
+      db.prepare(`UPDATE locations SET ${cols.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
+        .run(...cols.map(c => values[c]), now, existing.id);
+      if (hours.length) writeHours(db, existing.id, hours);
+      result.updated += 1;
+    } else {
+      const info = db.prepare(`INSERT INTO locations (${cols.join(',')}, created_at, updated_at) VALUES (${cols.map(() => '?').join(',')}, ?, ?)`)
+        .run(...cols.map(c => values[c]), now, now);
+      if (hours.length) writeHours(db, Number(info.lastInsertRowid), hours);
+      result.created += 1;
+    }
+  }
+  if (!dryRun) audit(db, user, 'import', 'location', null, `Tabellen-Import: ${result.created} neu, ${result.updated} aktualisiert, ${result.skipped} übersprungen`);
+  return result;
 }
 
 export function registerAdminRoutes(db, { uploadDir }) {
@@ -281,7 +385,7 @@ export function registerAdminRoutes(db, { uploadDir }) {
       published, pending: byStatus.pending, recheck: byStatus.recheck, disabled: byStatus.disabled,
       newLast30: db.prepare('SELECT COUNT(*) c FROM locations WHERE created_at >= ?').get(since30).c,
       dueRechecks: db.prepare("SELECT COUNT(*) c FROM locations WHERE next_check_at IS NOT NULL AND next_check_at <= ? AND status IN ('verified','recheck')").get(today).c,
-      openReports: db.prepare("SELECT COUNT(*) c FROM reports WHERE status = 'new'").get().c,
+      openReports: db.prepare("SELECT COUNT(*) c FROM tickets WHERE status = 'new'").get().c,
       cities: db.prepare('SELECT COUNT(DISTINCT city) c FROM locations').get().c,
       categories: db.prepare('SELECT COUNT(*) c FROM categories WHERE active = 1').get().c,
     };
@@ -312,7 +416,7 @@ export function registerAdminRoutes(db, { uploadDir }) {
         l.servesPork === null ? '' : (l.servesPork ? 'ja' : 'nein'),
         l.certName || '', l.certIssuer || '', l.certValidUntil || '',
         hoursToText(l.openingHours.map(h => ({ weekday: h.weekday, open_min: h.openMin, close_min: h.closeMin }))),
-        l.internalNotes || '',
+        l.internalNotes || '', l.source || '', l.sourceUrl || '', l.certCheckedBy || '',
       ];
       const row = {};
       CSV_HEADER.forEach((label, i) => { row[label] = values[i]; });
@@ -328,61 +432,7 @@ export function registerAdminRoutes(db, { uploadDir }) {
     const csvText = str(body.csv, 4 * 1024 * 1024);
     const dryRun = !!body.dryRun;
     if (!csvText) throw new HttpError(400, 'no_csv', 'Keine CSV-Daten empfangen.');
-    const parsed = parseCsv(csvText);
-    if (!parsed.rows.length) throw new HttpError(400, 'empty_csv', 'Die Datei enthält keine Datenzeilen.');
-    const headerMap = {};
-    for (const key of CSV_KEYS) {
-      const aliases = HEADER_ALIASES[key] || [key];
-      const found = parsed.header.find(h => aliases.includes(h.toLowerCase()));
-      if (found) headerMap[key] = found;
-    }
-    if (!headerMap.name || !headerMap.city) throw new HttpError(400, 'bad_header', 'Die CSV braucht mindestens die Spalten Name und Stadt.');
-    const result = { created: 0, updated: 0, skipped: 0, errors: [], dryRun };
-    let index = 1;
-    for (const row of parsed.rows) {
-      index += 1;
-      const get = k => (headerMap[k] ? String(row[headerMap[k]] || '').trim() : '');
-      const name = get('name');
-      const city = get('city');
-      if (!name || !city) { result.skipped += 1; result.errors.push(`Zeile ${index}: Name oder Stadt fehlt.`); continue; }
-      const catKey = get('category').toLowerCase();
-      const cat = db.prepare('SELECT id FROM categories WHERE key = ? OR lower(name_de) = ?').get(catKey, catKey);
-      if (!cat) { result.skipped += 1; result.errors.push(`Zeile ${index}: unbekannte Kategorie "${get('category')}".`); continue; }
-      const lat = toFloat(get('lat'), null);
-      const lng = toFloat(get('lng'), null);
-      if (lat === null || lng === null || !validLat(lat) || !validLng(lng)) { result.skipped += 1; result.errors.push(`Zeile ${index}: Koordinaten fehlen oder sind ungültig.`); continue; }
-      const statusRaw = get('status').toLowerCase();
-      const status = STATUS_ALIASES[statusRaw] || (STATUSES.includes(statusRaw) ? statusRaw : 'pending');
-      const values = {
-        name, city, lat, lng, category_id: cat.id, status,
-        country: (get('country') || 'DE').slice(0, 2).toUpperCase(),
-        street: get('street') || null, postal_code: get('postal_code') || null, phone: get('phone') || null,
-        website: get('website') || null, cuisine: get('cuisine') || null, description: get('description') || null,
-        last_check_at: get('last_check_at') || null, next_check_at: get('next_check_at') || null,
-        serves_alcohol: triBool(get('serves_alcohol')), serves_pork: triBool(get('serves_pork')),
-        cert_name: get('cert_name') || null, cert_issuer: get('cert_issuer') || null,
-        cert_valid_until: get('cert_valid_until') || null, internal_notes: get('internal_notes') || null,
-        published: status === 'verified' ? 1 : 0,
-      };
-      const existing = db.prepare('SELECT id FROM locations WHERE lower(name) = lower(?) AND lower(city) = lower(?)').get(name, city);
-      const hours = hoursFromText(get('opening_hours'));
-      if (dryRun) { if (existing) result.updated += 1; else result.created += 1; continue; }
-      const now = nowIso();
-      const cols = Object.keys(values);
-      if (existing) {
-        db.prepare(`UPDATE locations SET ${cols.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
-          .run(...cols.map(c => values[c]), now, existing.id);
-        if (hours.length) writeHours(db, existing.id, hours);
-        result.updated += 1;
-      } else {
-        const info = db.prepare(`INSERT INTO locations (${cols.join(',')}, created_at, updated_at) VALUES (${cols.map(() => '?').join(',')}, ?, ?)`)
-          .run(...cols.map(c => values[c]), now, now);
-        if (hours.length) writeHours(db, Number(info.lastInsertRowid), hours);
-        result.created += 1;
-      }
-    }
-    if (!dryRun) audit(db, ctx.user, 'import', 'location', null, `CSV-Import: ${result.created} neu, ${result.updated} aktualisiert, ${result.skipped} übersprungen`);
-    return result;
+    return importLocationTable(db, parseCsv(csvText), dryRun, ctx.user);
   });
 
   route('GET', '/api/v1/admin/locations/duplicates', (ctx) => {
@@ -693,16 +743,17 @@ export function registerAdminRoutes(db, { uploadDir }) {
   // ---------- reports ----------
   route('GET', '/api/v1/admin/reports', (ctx) => {
     requireRole(ctx.user, 'viewer');
-    return { reports: db.prepare(`SELECT r.*, l.name AS location_name, l.city AS location_city FROM reports r LEFT JOIN locations l ON l.id = r.location_id ORDER BY r.created_at DESC LIMIT 200`).all() };
+    return { reports: db.prepare(`SELECT t.*, l.name AS location_name, l.city AS location_city FROM tickets t LEFT JOIN locations l ON l.id = t.location_id ORDER BY t.created_at DESC LIMIT 200`).all() };
   });
 
   route('PATCH', '/api/v1/admin/reports/:id', (ctx) => {
     requireRole(ctx.user, 'editor');
     const id = toInt(ctx.params.id, null);
-    const status = ['new', 'in_progress', 'done'].includes((ctx.body || {}).status) ? ctx.body.status : null;
+    const status = ['new', 'in_progress', 'done', 'rejected'].includes((ctx.body || {}).status) ? ctx.body.status : null;
     if (!status) throw new HttpError(400, 'bad_status', 'Unbekannter Status.');
-    db.prepare('UPDATE reports SET status = ? WHERE id = ?').run(status, id);
-    audit(db, ctx.user, 'report_status', 'report', id, status);
+    db.prepare('UPDATE tickets SET status = ?, handled_by = ?, handled_at = ?, updated_at = ? WHERE id = ?')
+      .run(status, ctx.user.email, nowIso(), nowIso(), id);
+    audit(db, ctx.user, 'report_status', 'ticket', id, status);
     return { ok: true };
   });
 
@@ -1195,6 +1246,224 @@ export function registerAdminRoutes(db, { uploadDir }) {
     });
     audit(db, ctx.user, 'export', 'stats_locations_pdf', null, `${range.from} bis ${range.to}`);
     return { __raw: pdf, __filename: `standortstatistik-${range.from.slice(0, 10)}.pdf`, __contentType: 'application/pdf', __binary: true };
+  });
+
+  // ---------- Übersicht aller Geschäfte ----------
+  route('GET', '/api/v1/admin/overview', (ctx) => {
+    requireRole(ctx.user, 'viewer');
+    const rows = db.prepare(`SELECT l.id, l.name, l.city, l.street, l.status, l.published, l.source, l.source_url,
+        l.cert_name, l.cert_issuer, l.cert_valid_until, l.cert_checked_by, l.logo_url, l.last_check_at, l.next_check_at,
+        l.updated_at, l.is_demo, c.name_de AS category_name, c.key AS category_key,
+        (SELECT COUNT(*) FROM location_images i WHERE i.location_id = l.id) AS photo_count,
+        (SELECT COUNT(*) FROM tickets t WHERE t.location_id = l.id AND t.status IN ('new','in_progress')) AS open_tickets
+      FROM locations l JOIN categories c ON c.id = l.category_id
+      ORDER BY l.name COLLATE NOCASE`).all();
+    const summary = {
+      total: rows.length,
+      published: rows.filter(r => r.published).length,
+      pending: rows.filter(r => r.status === 'pending').length,
+      recheck: rows.filter(r => r.status === 'recheck').length,
+      disabled: rows.filter(r => r.status === 'disabled').length,
+      withPhotos: rows.filter(r => r.photo_count > 0 || r.logo_url).length,
+      withCertificate: rows.filter(r => r.cert_name).length,
+      withSource: rows.filter(r => r.source).length,
+      openTickets: db.prepare("SELECT COUNT(*) AS c FROM tickets WHERE status IN ('new','in_progress')").get().c,
+      unlinkedTickets: db.prepare("SELECT COUNT(*) AS c FROM tickets WHERE location_id IS NULL AND status IN ('new','in_progress')").get().c,
+    };
+    return { summary, locations: rows.map(r => ({ ...r, published: !!r.published, is_demo: !!r.is_demo })) };
+  });
+
+  // ---------- Meldungen / Tickets ----------
+  route('GET', '/api/v1/admin/tickets', (ctx) => {
+    requireRole(ctx.user, 'viewer');
+    const where = [];
+    const params = [];
+    if (ctx.query.status) { where.push('t.status = ?'); params.push(String(ctx.query.status)); }
+    if (ctx.query.kind) { where.push('t.kind = ?'); params.push(String(ctx.query.kind)); }
+    const rows = db.prepare(`SELECT t.*, l.name AS location_name, l.city AS location_city
+      FROM tickets t LEFT JOIN locations l ON l.id = t.location_id
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY CASE t.status WHEN 'new' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END, t.created_at DESC LIMIT 500`).all(...params);
+    const counts = db.prepare("SELECT status, COUNT(*) AS c FROM tickets GROUP BY status").all();
+    return { tickets: rows, counts: Object.fromEntries(counts.map(r => [r.status, r.c])) };
+  });
+
+  route('PATCH', '/api/v1/admin/tickets/:id', (ctx) => {
+    requireRole(ctx.user, 'editor');
+    const id = toInt(ctx.params.id, null);
+    const current = id === null ? null : db.prepare('SELECT * FROM tickets WHERE id = ?').get(id);
+    if (!current) throw new HttpError(404, 'not_found', 'Meldung nicht gefunden.');
+    const body = ctx.body || {};
+    const sets = {};
+    if (body.status !== undefined) {
+      if (!['new', 'in_progress', 'done', 'rejected'].includes(String(body.status))) throw new HttpError(400, 'bad_status', 'Unbekannter Status.');
+      sets.status = String(body.status);
+      sets.handled_by = ctx.user.email;
+      sets.handled_at = nowIso();
+    }
+    if (body.adminNote !== undefined) sets.admin_note = str(body.adminNote, 4000);
+    if (!Object.keys(sets).length) throw new HttpError(400, 'no_change', 'Keine Änderung übergeben.');
+    const cols = Object.keys(sets);
+    db.prepare(`UPDATE tickets SET ${cols.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...cols.map(c => sets[c]), nowIso(), id);
+    audit(db, ctx.user, 'ticket_update', 'ticket', id, cols.map(c => `${c}=${sets[c]}`).join(', '));
+    return { ticket: db.prepare('SELECT * FROM tickets WHERE id = ?').get(id) };
+  });
+
+  // Aus einer Meldung „neu“ oder „hinzufügen“ einen Entwurf anlegen, damit nichts doppelt getippt wird.
+  route('POST', '/api/v1/admin/tickets/:id/location', (ctx) => {
+    requireRole(ctx.user, 'editor');
+    const id = toInt(ctx.params.id, null);
+    const ticket = id === null ? null : db.prepare('SELECT * FROM tickets WHERE id = ?').get(id);
+    if (!ticket) throw new HttpError(404, 'not_found', 'Meldung nicht gefunden.');
+    if (ticket.location_id && db.prepare('SELECT id FROM locations WHERE id = ?').get(ticket.location_id)) {
+      throw new HttpError(400, 'already_linked', 'Diese Meldung hängt schon an einem Standort.');
+    }
+    const name = str(ticket.name, 160) || str(ticket.location_name, 160);
+    const city = str(ticket.city, 120);
+    if (!name || !city) throw new HttpError(400, 'missing_data', 'Name und Stadt fehlen in der Meldung. Bitte im Standort-Formular ergänzen.');
+    const cat = db.prepare('SELECT id FROM categories WHERE key = ?').get(str((ctx.body || {}).categoryKey, 40) || 'restaurant')
+      || db.prepare('SELECT id FROM categories ORDER BY sort, id LIMIT 1').get();
+    const lat = ticket.lat === null || ticket.lat === undefined ? 0 : Number(ticket.lat);
+    const lng = ticket.lng === null || ticket.lng === undefined ? 0 : Number(ticket.lng);
+    const now = nowIso();
+    const info = db.prepare(`INSERT INTO locations (name, category_id, city, country, street, lat, lng, status, published, internal_notes, source, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?, 'pending', 0, ?, 'App-Meldung', ?, ?)`)
+      .run(name, cat.id, city, 'DE', str(ticket.address, 200) || null, lat, lng, `Aus Meldung #${ticket.id}: ${ticket.message}`.slice(0, 4000), now, now);
+    const locationId = Number(info.lastInsertRowid);
+    db.prepare("UPDATE tickets SET location_id = ?, status = 'in_progress', handled_by = ?, handled_at = ?, updated_at = ? WHERE id = ?")
+      .run(locationId, ctx.user.email, now, now, id);
+    audit(db, ctx.user, 'ticket_to_location', 'ticket', id, `Standort ${locationId} als Entwurf angelegt`);
+    return { locationId, location: adminLocation(db, locationId) };
+  });
+
+  // ---------- Excel: Export und Import ----------
+  route('GET', '/api/v1/admin/export.xlsx', (ctx) => {
+    requireRole(ctx.user, 'viewer');
+    const type = String(ctx.query.type || 'locations');
+    const now = todayDate();
+    if (type === 'tickets') {
+      const rows = db.prepare(`SELECT t.*, l.name AS location_name FROM tickets t LEFT JOIN locations l ON l.id = t.location_id ORDER BY t.created_at DESC`).all();
+      const sheet = [['Nr', 'Art', 'Status', 'Standort', 'Vorschlag_Name', 'Adresse', 'Stadt', 'Meldung', 'Kontakt', 'Bearbeitet_von', 'Bearbeitet_am', 'Eingegangen', 'Admin_Notiz']];
+      for (const r of rows) sheet.push([r.id, TICKET_KIND_LABEL[r.kind] || r.kind, TICKET_STATUS_LABEL[r.status] || r.status, r.location_name || '', r.name || '', r.address || '', r.city || '', r.message, r.contact || '', r.handled_by || '', r.handled_at || '', r.created_at, r.admin_note || '']);
+      audit(db, ctx.user, 'export', 'tickets_xlsx', null, `${rows.length} Meldungen`);
+      return { __raw: buildXlsx([{ name: 'Meldungen', rows: sheet, columnWidths: [6, 12, 12, 28, 28, 28, 18, 50, 20, 20, 20, 20, 40] }]), __filename: `halalmap-meldungen-${now}.xlsx`, __contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', __binary: true };
+    }
+    const ids = listQuery(db, ctx.query, true);
+    const rows = ids.map(id => adminLocation(db, id));
+    const sheet = [XLSX_LOCATION_HEADER];
+    for (const l of rows) {
+      sheet.push([l.id, l.name, l.categoryKey, l.city, l.country, l.street || '', l.postalCode || '', l.lat, l.lng,
+        l.phone || '', l.website || '', l.cuisine || '', l.description || '', STATUS_LABEL[l.status] || l.status,
+        l.lastCheckAt || '', l.nextCheckAt || '',
+        l.servesAlcohol === null ? '' : (l.servesAlcohol ? 'ja' : 'nein'),
+        l.servesPork === null ? '' : (l.servesPork ? 'ja' : 'nein'),
+        l.certName || '', l.certIssuer || '', l.certNumber || '', l.certValidUntil || '', l.certCheckedBy || '',
+        l.source || '', l.sourceUrl || '',
+        l.photoCount, l.openTickets,
+        hoursToText(l.openingHours.map(h => ({ weekday: h.weekday, open_min: h.openMin, close_min: h.closeMin }))),
+        l.internalNotes || '']);
+    }
+    audit(db, ctx.user, 'export', 'locations_xlsx', null, `${rows.length} Standorte`);
+    return { __raw: buildXlsx([{ name: 'Standorte', rows: sheet, columnWidths: [6, 30, 14, 18, 6, 30, 8, 12, 12, 16, 26, 18, 40, 16, 12, 12, 10, 12, 24, 24, 14, 12, 18, 16, 26, 8, 8, 40, 40] }]), __filename: `halalmap-standorte-${now}.xlsx`, __contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', __binary: true };
+  });
+
+  route('POST', '/api/v1/admin/locations/import.xlsx', (ctx) => {
+    requireRole(ctx.user, 'editor');
+    const body = ctx.body || {};
+    const dataBase64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
+    if (!dataBase64) throw new HttpError(400, 'no_file', 'Keine Datei empfangen.');
+    const buf = Buffer.from(dataBase64, 'base64');
+    if (buf.length > 12 * 1024 * 1024) throw new HttpError(400, 'too_large', 'Die Datei ist größer als 12 MB.');
+    let sheets;
+    try { sheets = parseXlsx(buf); } catch (e) { throw new HttpError(400, 'bad_xlsx', `Datei konnte nicht gelesen werden: ${e.message}`); }
+    const sheet = sheets.find(s => /standort|location|geschäft|geschaft/i.test(s.name)) || sheets[0];
+    if (!sheet || !sheet.rows.length) throw new HttpError(400, 'empty_table', 'Die Datei enthält keine Tabelle.');
+    const header = sheet.rows[0].map(h => String(h || '').trim());
+    const rows = sheet.rows.slice(1)
+      .filter(r => r.some(v => String(v || '').trim() !== ''))
+      .map(r => Object.fromEntries(header.map((h, i) => [h, r[i] === undefined ? '' : String(r[i])])));
+    // Eigene Spaltenüberschriften aus dem Export verstehen (Nr, Fotos, Offene_Meldungen werden ignoriert).
+    const result = importLocationTable(db, { header, rows }, !!body.dryRun, ctx.user);
+    result.sheets = sheets.map(s => s.name);
+    return result;
+  });
+
+  // ---------- Fotos als ZIP ----------
+  route('POST', '/api/v1/admin/photos/import', (ctx) => {
+    requireRole(ctx.user, 'editor');
+    const body = ctx.body || {};
+    const dataBase64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
+    if (!dataBase64) throw new HttpError(400, 'no_file', 'Keine ZIP-Datei empfangen.');
+    const buf = Buffer.from(dataBase64, 'base64');
+    if (buf.length > 40 * 1024 * 1024) throw new HttpError(400, 'too_large', 'Die ZIP-Datei ist größer als 40 MB.');
+    let entries;
+    try { entries = readZip(buf); } catch (e) { throw new HttpError(400, 'bad_zip', `ZIP konnte nicht gelesen werden: ${e.message}`); }
+    const files = entries.filter(e => !e.name.startsWith('__MACOSX/') && !e.name.endsWith('/'));
+    const mappingEntry = files.find(e => /(^|\/)(fotos|photos)\.(xlsx|csv)$/i.test(e.name));
+    const mapping = new Map(); // Dateiname (klein) -> Standort (ID oder Name|Stadt)
+    if (mappingEntry) {
+      const lower = mappingEntry.name.toLowerCase();
+      let rows = [];
+      if (lower.endsWith('.xlsx')) {
+        const sheets = parseXlsx(mappingEntry.data);
+        const sheet = sheets[0];
+        if (sheet && sheet.rows.length) rows = sheet.rows.slice(1).map(r => ({ datei: String(r[0] || '').trim(), standort: String(r[1] || '').trim() }));
+      } else {
+        const parsed = parseCsv(mappingEntry.data.toString('utf8'));
+        const headerMap = {};
+        for (const h of parsed.header) {
+          const key = h.toLowerCase();
+          if (['datei', 'dateiname', 'file', 'bild', 'foto'].includes(key)) headerMap.file = h;
+          if (['standort', 'name', 'location', 'geschäft', 'geschaft'].includes(key)) headerMap.location = h;
+        }
+        if (headerMap.file && headerMap.location) rows = parsed.rows.map(r => ({ datei: r[headerMap.file], standort: r[headerMap.location] }));
+      }
+      for (const r of rows) if (r.datei) mapping.set(r.datei.toLowerCase(), r.standort);
+    }
+    const norm = v => String(v || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
+    const byNameCity = new Map();
+    for (const l of db.prepare('SELECT id, name, city FROM locations').all()) byNameCity.set(norm(l.name), l.id);
+    const bySlug = new Map();
+    for (const l of db.prepare('SELECT id, name, city FROM locations').all()) bySlug.set(`${norm(l.name)}|${norm(l.city)}`, l.id);
+
+    const result = { attached: 0, skipped: 0, unmatched: [], errors: [] };
+    const images = files.filter(e => /\.(jpe?g|png|webp|gif)$/i.test(e.name));
+    if (images.length > 400) throw new HttpError(400, 'too_many', 'Mehr als 400 Bilder auf einmal. Bitte in Teilen hochladen.');
+    for (const entry of images) {
+      const base = path.basename(entry.name);
+      const ext = (base.match(/\.([a-z0-9]+)$/i) || [])[1].toLowerCase();
+      const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' }[ext];
+      if (!mime) { result.skipped += 1; continue; }
+      if (entry.data.length > MAX_IMAGE_BYTES) { result.skipped += 1; result.errors.push(`${base}: größer als 4 MB.`); continue; }
+      const target = mapping.get(base.toLowerCase()) || mapping.get(entry.name.toLowerCase());
+      let locationId = null;
+      if (target) {
+        const asId = Number.parseInt(target, 10);
+        if (Number.isFinite(asId) && db.prepare('SELECT id FROM locations WHERE id = ?').get(asId)) locationId = asId;
+        else {
+          const [namePart, cityPart] = String(target).split('|');
+          locationId = bySlug.get(`${norm(namePart)}|${norm(cityPart)}`) || byNameCity.get(norm(namePart)) || null;
+        }
+      }
+      if (!locationId) {
+        const idMatch = base.match(/^(\d+)[\s._-]/);
+        if (idMatch && db.prepare('SELECT id FROM locations WHERE id = ?').get(Number(idMatch[1]))) locationId = Number(idMatch[1]);
+      }
+      if (!locationId) {
+        const stem = norm(base.replace(/\.[a-z0-9]+$/i, '').replace(/[-_ ]*\d+$/, ''));
+        locationId = byNameCity.get(stem) || null;
+      }
+      if (!locationId) { result.unmatched.push(base); continue; }
+      const safe = `${locationId}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext === 'jpeg' ? 'jpg' : ext}`;
+      fs.mkdirSync(uploadDir, { recursive: true });
+      fs.writeFileSync(path.join(uploadDir, safe), entry.data);
+      const maxSort = db.prepare('SELECT COALESCE(MAX(sort),0) AS m FROM location_images WHERE location_id = ?').get(locationId).m;
+      db.prepare('INSERT INTO location_images (location_id, url, sort, caption) VALUES (?,?,?,?)')
+        .run(locationId, `/uploads/${safe}`, maxSort + 1, base);
+      result.attached += 1;
+    }
+    if (!body.dryRun) audit(db, ctx.user, 'import', 'photos', null, `Foto-Import: ${result.attached} zugeordnet, ${result.skipped} übersprungen, ${result.unmatched.length} ohne Standort`);
+    return result;
   });
 
 }

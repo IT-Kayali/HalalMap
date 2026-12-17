@@ -160,8 +160,10 @@ function listFiltersFrom(params) {
 async function renderLocations(params) {
   activeNav('locations');
   setTitle('Standorte', `
-    <button class="btn" id="csv-export">CSV exportieren</button>
-    <button class="btn" id="csv-import">CSV importieren</button>
+    <button class="btn" id="xlsx-export">Excel exportieren</button>
+    <button class="btn" id="xlsx-import">Excel importieren</button>
+    <button class="btn btn-ghost" id="csv-export">CSV exportieren</button>
+    <button class="btn btn-ghost" id="csv-import">CSV importieren</button>
     <a class="btn btn-primary" href="#/locations/new">+ Standort</a>`);
   const f = listFiltersFrom(params);
   const query = new URLSearchParams({ q: f.q, city: f.city, category: f.category, status: f.status, page: f.page, perPage: '25' });
@@ -260,6 +262,11 @@ async function renderLocations(params) {
     window.location.href = `/api/v1/admin/locations/export.csv?${q}`;
   });
   $('#csv-import').addEventListener('click', () => openImportDialog(params));
+  $('#xlsx-export').addEventListener('click', () => {
+    const q = new URLSearchParams({ q: f.q, city: f.city, category: f.category, status: f.status, type: 'locations' });
+    window.location.href = `/api/v1/admin/export.xlsx?${q}`;
+  });
+  $('#xlsx-import').addEventListener('click', () => openExcelImportDialog(params));
 }
 
 function openImportDialog(params) {
@@ -383,7 +390,8 @@ async function renderLocationEditor(id) {
     name: '', categoryId: state.categories[0] ? state.categories[0].id : null, cuisine: '', description: '', street: '', postalCode: '',
     city: '', country: 'DE', lat: 52.52, lng: 13.405, phone: '', website: '', instagram: '', facebook: '', tiktok: '',
     status: 'pending', lastCheckAt: '', nextCheckAt: '', internalNotes: '', certName: '', certIssuer: '', certNumber: '',
-    certValidUntil: '', certPublic: true, servesAlcohol: null, servesPork: null, priceRange: '', isDemo: false, openingHours: [], images: [],
+    certValidUntil: '', certCheckedBy: '', certPublic: true, servesAlcohol: null, servesPork: null, priceRange: '', isDemo: false,
+    source: '', sourceUrl: '', openingHours: [], images: [], photoCount: 0, openTickets: 0,
   };
   hoursState = (l.openingHours || []).map(h => ({ weekday: h.weekday, open: h.open, close: h.close }));
   setTitle(isNew ? 'Neuer Standort' : l.name, isNew ? '<button class="btn btn-primary" id="btn-save">Standort anlegen</button>' : `
@@ -403,7 +411,18 @@ async function renderLocationEditor(id) {
             ${fieldInput('Küchenrichtung', 'cuisine', l.cuisine)}
             ${fieldInput('Preisniveau', 'priceRange', l.priceRange, { type: 'select', options: [{ value: '', label: 'unbekannt' }, { value: '€', label: '€ günstig' }, { value: '€€', label: '€€ mittel' }, { value: '€€€', label: '€€€ gehoben' }] })}
             ${fieldInput('Beschreibung', 'description', l.description, { type: 'textarea', rows: 3 })}
+            ${fieldInput('Quelle der Angaben', 'source', l.source, { type: 'select', options: [
+              { value: '', label: 'nicht angegeben' },
+              { value: 'OpenStreetMap', label: 'OpenStreetMap' },
+              { value: 'Website des Betriebs', label: 'Website des Betriebs' },
+              { value: 'Telefonat', label: 'Telefonat' },
+              { value: 'Besuch vor Ort', label: 'Besuch vor Ort' },
+              { value: 'Betreiber bestätigt', label: 'Betreiber bestätigt' },
+              { value: 'App-Meldung', label: 'App-Meldung' },
+            ] })}
+            ${fieldInput('Quelle-Link (optional)', 'sourceUrl', l.sourceUrl, { placeholder: 'https://…' })}
           </div>
+          <p class="muted small" style="margin-top:10px">Die Quelle steht im Admin und in der App unter den Angaben. Sie ist der Nachweis, woher Name, Adresse und Zeiten stammen.</p>
         </div>
         <div class="card">
           <div class="card-head"><h2>Adresse und Position</h2><span class="muted small">Klick in die Karte setzt den Pin</span></div>
@@ -457,6 +476,7 @@ async function renderLocationEditor(id) {
             ${fieldInput('Zertifizierer', 'certIssuer', l.certIssuer)}
             ${fieldInput('Zertifikat-Nr.', 'certNumber', l.certNumber)}
             ${fieldInput('Gültig bis', 'certValidUntil', l.certValidUntil, { type: 'date' })}
+            ${fieldInput('Zertifikat geprüft von', 'certCheckedBy', l.certCheckedBy, { placeholder: 'Name oder Stelle' })}
             ${fieldInput('Zertifikat öffentlich zeigen', 'certPublic', triValue(l.certPublic), { type: 'select', options: [{ value: 'true', label: 'ja' }, { value: 'false', label: 'nein' }] })}
             ${fieldInput('Alkohol im Angebot', 'servesAlcohol', triValue(l.servesAlcohol), { type: 'select', options: [{ value: '', label: 'unbekannt' }, { value: 'false', label: 'nein' }, { value: 'true', label: 'ja' }] })}
             ${fieldInput('Schweinefleisch im Angebot', 'servesPork', triValue(l.servesPork), { type: 'select', options: [{ value: '', label: 'unbekannt' }, { value: 'false', label: 'nein' }, { value: 'true', label: 'ja' }] })}
@@ -534,6 +554,7 @@ function collectLocation() {
     lastCheckAt: get('lastCheckAt'), nextCheckAt: get('nextCheckAt'),
     certName: get('certName'), certIssuer: get('certIssuer'), certNumber: get('certNumber'),
     certValidUntil: get('certValidUntil'), certPublic: get('certPublic') === 'true',
+    certCheckedBy: get('certCheckedBy'), source: get('source'), sourceUrl: get('sourceUrl'),
     servesAlcohol: tri(get('servesAlcohol')), servesPork: tri(get('servesPork')),
     isDemo: get('isDemo') === 'true', internalNotes: get('internalNotes'),
     openingHours: hoursState.map(h => ({ weekday: h.weekday, open: h.open, close: h.close })),
@@ -579,32 +600,220 @@ async function changeStatus(id, status) {
   } catch (e) { toast(e.message, true); }
 }
 
-/* ---------------- reports ---------------- */
+/* ---------------- Übersicht aller Geschäfte ---------------- */
+const TICKET_KIND = { closed: 'geschlossen', change: 'Änderung', new: 'neu eröffnet', add: 'hinzufügen' };
+const TICKET_STATUS = { new: 'neu', in_progress: 'in Arbeit', done: 'erledigt', rejected: 'abgelehnt' };
+
+async function renderShops() {
+  activeNav('shops');
+  setTitle('Alle Geschäfte', `
+    <button class="btn" id="shops-xlsx">Excel exportieren</button>
+    <button class="btn" id="shops-import">Excel importieren</button>
+    <button class="btn" id="shops-photos">Fotos als ZIP</button>
+    <a class="btn btn-primary" href="#/locations/new">+ Standort</a>`);
+  const data = await api('/api/v1/admin/overview');
+  const s = data.summary;
+  const rows = data.locations;
+  $('#view').innerHTML = `
+    <div class="grid grid-4">
+      <div class="stat accent"><div class="label">Geschäfte gesamt</div><div class="value">${s.total}</div><div class="hint">${s.published} in der App sichtbar</div></div>
+      <div class="stat"><div class="label">Prüfung ausstehend</div><div class="value">${s.pending}</div><div class="hint">${s.recheck} zur Nachprüfung</div></div>
+      <div class="stat"><div class="label">Mit Fotos</div><div class="value">${s.withPhotos}</div><div class="hint">${s.total - s.withPhotos} ohne Bild</div></div>
+      <div class="stat"><div class="label">Offene Meldungen</div><div class="value">${s.openTickets}</div><div class="hint"><a href="#/reports">Meldungen ansehen</a></div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Alle Geschäfte</h2><span class="muted small">${s.withSource} mit Quelle · ${s.withCertificate} mit Zertifikat</span></div>
+      <div class="toolbar">
+        <label class="grow">Suche<input id="shops-q" placeholder="Name, Stadt, Quelle"></label>
+        <label>Status<select id="shops-status"><option value="">Alle</option>${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+        <label>Quelle<select id="shops-source"><option value="">Alle</option>${[...new Set(rows.map(r => r.source).filter(Boolean))].map(v => `<option>${esc(v)}</option>`).join('')}<option value="__none">nicht angegeben</option></select></label>
+        <span class="muted small" id="shops-count"></span>
+      </div>
+      <div class="table-wrap" style="border:0">
+        <table>
+          <thead><tr><th>Geschäft</th><th>Stadt</th><th>Kategorie</th><th>Prüfstatus</th><th>Quelle</th><th>Zertifikat</th><th>Fotos</th><th>Meldungen</th><th>Letzte Prüfung</th><th></th></tr></thead>
+          <tbody id="shops-body"></tbody>
+        </table>
+      </div>
+    </div>`;
+
+  const body = $('#shops-body');
+  const paint = () => {
+    const q = $('#shops-q').value.trim().toLowerCase();
+    const status = $('#shops-status').value;
+    const source = $('#shops-source').value;
+    const filtered = rows.filter(r => {
+      if (status && r.status !== status) return false;
+      if (source === '__none' && r.source) return false;
+      if (source && source !== '__none' && r.source !== source) return false;
+      if (!q) return true;
+      return [r.name, r.city, r.street, r.source, r.category_name, r.cert_name].some(v => String(v || '').toLowerCase().includes(q));
+    });
+    $('#shops-count').textContent = `${filtered.length} von ${rows.length}`;
+    body.innerHTML = filtered.map(r => `<tr>
+      <td><strong>${esc(r.name)}</strong>${r.is_demo ? ' <span class="badge badge-demo">Demo</span>' : ''}<div class="muted small">${esc(r.street || '')}</div></td>
+      <td>${esc(r.city)}</td>
+      <td>${esc(r.category_name)}</td>
+      <td>${badge(r.status)}</td>
+      <td>${r.source ? esc(r.source) : '<span class="muted">–</span>'}${r.source_url ? ` <a href="${esc(r.source_url)}" target="_blank" rel="noopener">Link</a>` : ''}</td>
+      <td>${r.cert_name ? `${esc(r.cert_name)}<div class="muted small">${r.cert_valid_until ? 'bis ' + esc(r.cert_valid_until) : 'ohne Datum'}${r.cert_checked_by ? ' · geprüft von ' + esc(r.cert_checked_by) : ''}</div>` : '<span class="muted">–</span>'}</td>
+      <td class="mono">${r.photo_count}</td>
+      <td>${r.open_tickets > 0 ? `<a href="#/reports">${r.open_tickets} offen</a>` : '<span class="muted">0</span>'}</td>
+      <td class="mono">${fmtDate(r.last_check_at)}</td>
+      <td class="actions"><a class="btn btn-sm" href="#/locations/${r.id}">Bearbeiten</a></td>
+    </tr>`).join('') || '<tr><td colspan="10" class="muted" style="padding:24px">Keine Geschäfte gefunden.</td></tr>';
+  };
+  ['#shops-q', '#shops-status', '#shops-source'].forEach(sel => $(sel).addEventListener('input', paint));
+  paint();
+  $('#shops-xlsx').addEventListener('click', () => { window.location.href = '/api/v1/admin/export.xlsx?type=locations'; });
+  $('#shops-import').addEventListener('click', () => openExcelImportDialog(null, () => renderShops()));
+  $('#shops-photos').addEventListener('click', () => openPhotoImportDialog(() => renderShops()));
+}
+
+/* ---------------- Excel-Import ---------------- */
+function openExcelImportDialog(params, after) {
+  const root = $('#modal-root');
+  root.innerHTML = `<div class="modal-backdrop"><div class="modal">
+    <h2>Excel-Import</h2>
+    <p class="muted small">Datei mit dem Blatt „Standorte“ (so wie beim Export). Pflicht sind die Spalten <strong>Name</strong> und <strong>Stadt</strong>.
+      Optional: Kategorie, Land, Strasse, PLZ, Breitengrad, Laengengrad, Telefon, Website, Kueche, Beschreibung, Pruefstatus,
+      Quelle, Quelle_URL, Zertifikat, Zertifizierer, Zertifikat_gueltig_bis, Zertifikat_geprueft_von, Oeffnungszeiten, Interne_Notizen.
+      Gleicher Name und gleiche Stadt aktualisiert eine vorhandene Zeile.</p>
+    <input type="file" id="xlsx-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    <div id="xlsx-result" class="small"></div>
+    <div class="modal-actions"><button class="btn" id="xlsx-cancel">Schließen</button><button class="btn btn-primary" id="xlsx-run" disabled>Importieren</button></div>
+  </div></div>`;
+  const close = () => { root.innerHTML = ''; };
+  let base64 = '';
+  root.querySelector('#xlsx-cancel').addEventListener('click', close);
+  root.querySelector('#xlsx-file').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    base64 = await new Promise(resolve => { const fr = new FileReader(); fr.onload = () => resolve(String(fr.result).replace(/^data:[^;]+;base64,/, '')); fr.readAsDataURL(file); });
+    try {
+      const preview = await api('/api/v1/admin/locations/import.xlsx', { method: 'POST', body: { dataBase64: base64, dryRun: true } });
+      root.querySelector('#xlsx-result').innerHTML = `<p>Vorschau: <strong>${preview.created}</strong> neu, <strong>${preview.updated}</strong> aktualisiert, <strong>${preview.skipped}</strong> übersprungen.</p>
+        ${preview.errors && preview.errors.length ? `<ul>${preview.errors.slice(0, 10).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`;
+      root.querySelector('#xlsx-run').disabled = false;
+    } catch (err) {
+      root.querySelector('#xlsx-result').innerHTML = `<p class="form-error">${esc(err.message)}</p>`;
+    }
+  });
+  root.querySelector('#xlsx-run').addEventListener('click', async () => {
+    try {
+      const res = await api('/api/v1/admin/locations/import.xlsx', { method: 'POST', body: { dataBase64: base64 } });
+      close();
+      toast(`Import fertig: ${res.created} neu, ${res.updated} aktualisiert, ${res.skipped} übersprungen.`);
+      if (after) after(); else renderLocations(params || new URLSearchParams());
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+/* ---------------- Fotos als ZIP ---------------- */
+function openPhotoImportDialog(after) {
+  const root = $('#modal-root');
+  root.innerHTML = `<div class="modal-backdrop"><div class="modal">
+    <h2>Fotos als ZIP</h2>
+    <p class="muted small">ZIP mit Bildern (JPG, PNG, WEBP, GIF, je bis 4 MB). Zuordnung: Dateiname beginnt mit der Standort-Nummer (<code>12-foto.jpg</code>),
+      oder es liegt eine Tabelle <code>fotos.xlsx</code> bzw. <code>fotos.csv</code> mit den Spalten <strong>Datei</strong> und <strong>Standort</strong> (Name oder Name|Stadt) im ZIP.
+      Ohne Tabelle wird der Dateiname als Standortname versucht. Nicht zuordenbare Bilder werden nur gemeldet, nichts wird geraten.</p>
+    <input type="file" id="zip-file" accept=".zip,application/zip">
+    <div id="zip-result" class="small"></div>
+    <div class="modal-actions"><button class="btn" id="zip-cancel">Schließen</button><button class="btn btn-primary" id="zip-run" disabled>Importieren</button></div>
+  </div></div>`;
+  const close = () => { root.innerHTML = ''; };
+  let base64 = '';
+  root.querySelector('#zip-cancel').addEventListener('click', close);
+  root.querySelector('#zip-file').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    base64 = await new Promise(resolve => { const fr = new FileReader(); fr.onload = () => resolve(String(fr.result).replace(/^data:[^;]+;base64,/, '')); fr.readAsDataURL(file); });
+    root.querySelector('#zip-run').disabled = false;
+    root.querySelector('#zip-result').innerHTML = `<p>${esc(file.name)} ausgewählt (${Math.round(file.size / 1024)} KB).</p>`;
+  });
+  root.querySelector('#zip-run').addEventListener('click', async () => {
+    try {
+      const res = await api('/api/v1/admin/photos/import', { method: 'POST', body: { dataBase64: base64 } });
+      root.querySelector('#zip-result').innerHTML = `<p><strong>${res.attached}</strong> Bilder zugeordnet, ${res.skipped} übersprungen.</p>
+        ${res.unmatched.length ? `<p class="muted">Ohne Standort: ${res.unmatched.slice(0, 20).map(esc).join(', ')}</p>` : ''}
+        ${res.errors.length ? `<p class="form-error">${res.errors.slice(0, 10).map(esc).join('<br>')}</p>` : ''}`;
+      toast(`${res.attached} Bilder importiert.`);
+      if (after) after();
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+/* ---------------- Meldungen und Tickets ---------------- */
 async function renderReports() {
   activeNav('reports');
-  setTitle('Meldungen aus der App', '');
-  const data = await api('/api/v1/admin/reports');
-  const open = data.reports.filter(r => r.status === 'new').length;
+  setTitle('Meldungen und Tickets', `<button class="btn" id="tickets-xlsx">Excel exportieren</button>`);
+  const data = await api('/api/v1/admin/tickets');
+  const counts = data.counts || {};
+  const tickets = data.tickets;
   $('#view').innerHTML = `
+    <div class="grid grid-4">
+      <div class="stat accent"><div class="label">Neu</div><div class="value">${counts.new || 0}</div><div class="hint">noch nicht angesehen</div></div>
+      <div class="stat"><div class="label">In Arbeit</div><div class="value">${counts.in_progress || 0}</div><div class="hint">zur Prüfung übernommen</div></div>
+      <div class="stat"><div class="label">Erledigt</div><div class="value">${counts.done || 0}</div><div class="hint">abgeschlossen</div></div>
+      <div class="stat"><div class="label">Abgelehnt</div><div class="value">${counts.rejected || 0}</div><div class="hint">kein Fehler gefunden</div></div>
+    </div>
     <div class="card">
-      <div class="card-head"><h2>Fehlermeldungen</h2><span class="muted small">${open} neu</span></div>
-      <div class="table-wrap"><table><thead><tr><th>Standort</th><th>Meldung</th><th>Kontakt</th><th>Eingegangen</th><th>Status</th></tr></thead><tbody>
-        ${data.reports.map(r => `<tr>
-          <td><a href="#/locations/${r.location_id}">${esc(r.location_name || 'gelöscht')}</a><div class="muted small">${esc(r.location_city || '')}</div></td>
-          <td style="max-width:420px">${esc(r.message)}</td>
-          <td>${esc(r.contact || '–')}</td>
-          <td class="mono">${fmtDateTime(r.created_at)}</td>
-          <td><select data-report="${r.id}">
-            <option value="new" ${r.status === 'new' ? 'selected' : ''}>neu</option>
-            <option value="in_progress" ${r.status === 'in_progress' ? 'selected' : ''}>in Arbeit</option>
-            <option value="done" ${r.status === 'done' ? 'selected' : ''}>erledigt</option>
-          </select></td></tr>`).join('') || '<tr><td colspan="5" class="muted" style="padding:24px">Keine Meldungen.</td></tr>'}
-      </tbody></table></div>
+      <div class="card-head"><h2>Meldungen aus der App</h2><span class="muted small">neue zuerst</span></div>
+      <div class="toolbar">
+        <label>Art<select id="t-kind"><option value="">Alle</option>${Object.entries(TICKET_KIND).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+        <label>Status<select id="t-status"><option value="">Alle</option>${Object.entries(TICKET_STATUS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+        <span class="muted small" id="t-count"></span>
+      </div>
+      <div class="table-wrap" style="border:0"><table>
+        <thead><tr><th>Eingegangen</th><th>Art</th><th>Standort / Vorschlag</th><th>Meldung</th><th>Kontakt</th><th>Status</th><th>Notiz</th><th></th></tr></thead>
+        <tbody id="t-body"></tbody>
+      </table></div>
     </div>`;
-  document.querySelectorAll('[data-report]').forEach(sel => sel.addEventListener('change', async () => {
-    await api(`/api/v1/admin/reports/${sel.dataset.report}`, { method: 'PATCH', body: { status: sel.value } });
-    toast('Status gespeichert.');
-  }));
+
+  const paint = () => {
+    const kind = $('#t-kind').value;
+    const status = $('#t-status').value;
+    const list = tickets.filter(t => (!kind || t.kind === kind) && (!status || t.status === status));
+    $('#t-count').textContent = `${list.length} von ${tickets.length}`;
+    $('#t-body').innerHTML = list.map(t => {
+      const place = t.location_id
+        ? `<a href="#/locations/${t.location_id}">${esc(t.location_name || 'Standort ' + t.location_id)}</a><div class="muted small">${esc(t.location_city || '')}</div>`
+        : `${esc(t.name || 'ohne Namen')}<div class="muted small">${esc([t.address, t.city].filter(Boolean).join(', '))}</div>`;
+      const canCreate = (t.kind === 'add' || t.kind === 'new') && !t.location_id;
+      return `<tr>
+        <td class="mono small">${fmtDateTime(t.created_at)}</td>
+        <td>${esc(TICKET_KIND[t.kind] || t.kind)}</td>
+        <td>${place}</td>
+        <td style="max-width:380px">${esc(t.message)}${t.admin_note ? `<div class="muted small">Notiz: ${esc(t.admin_note)}</div>` : ''}</td>
+        <td>${esc(t.contact || '–')}</td>
+        <td><select data-ticket="${t.id}">${Object.entries(TICKET_STATUS).map(([k, v]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></td>
+        <td><button class="btn btn-sm" data-ticket-note="${t.id}">Notiz</button></td>
+        <td class="actions">${canCreate ? `<button class="btn btn-sm btn-primary" data-ticket-create="${t.id}">Standort anlegen</button>` : ''}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="8" class="muted" style="padding:24px">Keine Meldungen.</td></tr>';
+
+    document.querySelectorAll('[data-ticket]').forEach(sel => sel.addEventListener('change', async () => {
+      await api(`/api/v1/admin/tickets/${sel.dataset.ticket}`, { method: 'PATCH', body: { status: sel.value } });
+      toast('Status gespeichert.');
+    }));
+    document.querySelectorAll('[data-ticket-note]').forEach(btn => btn.addEventListener('click', async () => {
+      const res = await confirmDialog({ title: 'Notiz zur Meldung', text: 'Die Notiz ist nur intern sichtbar.', confirmLabel: 'Speichern', withNote: true, noteLabel: 'Notiz' });
+      if (!res) return;
+      await api(`/api/v1/admin/tickets/${btn.dataset.ticketNote}`, { method: 'PATCH', body: { adminNote: res.note } });
+      toast('Notiz gespeichert.');
+      renderReports();
+    }));
+    document.querySelectorAll('[data-ticket-create]').forEach(btn => btn.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/v1/admin/tickets/${btn.dataset.ticketCreate}/location`, { method: 'POST', body: {} });
+        toast('Standort-Entwurf angelegt.');
+        location.hash = `#/locations/${res.locationId}`;
+      } catch (err) { toast(err.message, true); }
+    }));
+  };
+  ['#t-kind', '#t-status'].forEach(sel => $(sel).addEventListener('change', paint));
+  paint();
+  $('#tickets-xlsx').addEventListener('click', () => { window.location.href = '/api/v1/admin/export.xlsx?type=tickets'; });
 }
 
 /* ---------------- categories ---------------- */
@@ -891,6 +1100,7 @@ async function route() {
   try {
     if (view === 'locations' && id) await renderLocationEditor(id);
     else if (view === 'locations') await renderLocations(params);
+    else if (view === 'shops') await renderShops();
     else if (view === 'checks') await renderChecks();
     else if (view === 'reports') await renderReports();
     else if (view === 'ads') await renderAds();

@@ -138,6 +138,16 @@ export function seed(db, { demo = true, adminEmail = 'admin@halalmap.local', adm
         );
         const id = Number(info.lastInsertRowid);
         for (const r of hoursFromSpec(d.hours)) insHours.run(id, r.weekday, r.open_min, r.close_min);
+        // Herkunft der Demo-Zeile: zeigt im Admin und in der App, woher die Angaben stammen.
+        const sources = [
+          ['OpenStreetMap', 'https://www.openstreetmap.org/'],
+          ['Website des Betriebs', null],
+          ['Telefonat', null],
+          ['Besuch vor Ort', null],
+        ];
+        const src = sources[id % sources.length];
+        db.prepare('UPDATE locations SET source = ?, source_url = ?, cert_checked_by = ? WHERE id = ?')
+          .run(src[0], src[1], d.status === 'verified' ? 'Redaktion (Demo)' : null, id);
       }
       log(`Demo-Standorte angelegt: ${DEMO.length}`);
     }

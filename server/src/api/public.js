@@ -21,7 +21,10 @@ function serializeLocation(row, ctx, origin) {
   const openNow = hasHours ? isOpenAt(days, ctx.parts) : null;
   const images = (ctx.imagesByLoc.get(row.id) || []).map(i => i.url);
   const cert = row.cert_name || row.cert_issuer || row.cert_valid_until
-    ? (row.cert_public ? { name: row.cert_name, issuer: row.cert_issuer, validUntil: row.cert_valid_until } : null)
+    ? (row.cert_public ? { name: row.cert_name, issuer: row.cert_issuer, validUntil: row.cert_valid_until, checkedBy: row.cert_checked_by, checkedAt: row.last_check_at } : null)
+    : null;
+  const source = row.source
+    ? { label: row.source, url: row.source_url || null }
     : null;
   return {
     id: row.id,
@@ -59,6 +62,7 @@ function serializeLocation(row, ctx, origin) {
       servesPork: row.serves_pork === null ? null : !!row.serves_pork,
     },
     priceRange: row.price_range,
+    source,
     distanceKm: origin ? Math.round(haversineKm(origin.lat, origin.lng, row.lat, row.lng) * 100) / 100 : null,
     isDemo: !!row.is_demo,
     updatedAt: row.updated_at,
@@ -335,17 +339,44 @@ export function registerPublicRoutes(db) {
     return { ok: true };
   });
 
-  route('POST', '/api/v1/reports', (ctx) => {
+  // Meldungen aus der App landen als Ticket im Admin-Panel.
+  // Art: closed (geschlossen), change (Änderung), new (neu eröffnet), add (fehlt noch).
+  const TICKET_KINDS = ['closed', 'change', 'new', 'add'];
+  const TICKET_RATE = new Map(); // sehr einfache Bremse: max. 20 Meldungen pro Minute und Prozess
+
+  function createTicket(ctx, forcedKind) {
     const body = ctx.body || {};
-    const locationId = Number.parseInt(body.locationId, 10);
+    const kind = TICKET_KINDS.includes(forcedKind || body.kind) ? (forcedKind || body.kind) : 'change';
     const message = str(body.message, 2000);
     const contact = str(body.contact, 200);
-    if (!Number.isFinite(locationId)) throw new HttpError(400, 'bad_location', 'Standort fehlt');
-    if (!message || message.length < 5) throw new HttpError(400, 'bad_message', 'Bitte beschreibe das Problem (mindestens 5 Zeichen).');
-    const loc = db.prepare('SELECT id FROM locations WHERE id = ?').get(locationId);
-    if (!loc) throw new HttpError(404, 'not_found', 'Standort nicht gefunden');
-    db.prepare('INSERT INTO reports (location_id, message, contact, created_at) VALUES (?,?,?,?)')
-      .run(locationId, message, contact, new Date().toISOString());
-    return { ok: true };
-  });
+    const locationId = Number.parseInt(body.locationId, 10);
+    const name = str(body.name, 160);
+    const address = str(body.address, 200);
+    const city = str(body.city, 120);
+    const lat = toFloat(body.lat, null);
+    const lng = toFloat(body.lng, null);
+    if (!message || message.trim().length < 5) throw new HttpError(400, 'bad_message', 'Bitte beschreibe kurz, worum es geht (mindestens 5 Zeichen).');
+    let loc = null;
+    if (Number.isFinite(locationId)) {
+      loc = db.prepare('SELECT id, name, city FROM locations WHERE id = ?').get(locationId);
+      if (!loc) throw new HttpError(404, 'not_found', 'Standort nicht gefunden.');
+    } else if (kind === 'closed' || kind === 'change') {
+      throw new HttpError(400, 'bad_location', 'Zu welchem Standort gehört die Meldung?');
+    }
+    if ((kind === 'add' || kind === 'new') && !name) throw new HttpError(400, 'bad_name', 'Bitte gib den Namen des Geschäfts an.');
+    const minute = new Date().toISOString().slice(0, 16);
+    const hits = TICKET_RATE.get(minute) || 0;
+    if (hits > 30) throw new HttpError(429, 'too_many', 'Zu viele Meldungen in kurzer Zeit. Bitte später erneut.');
+    TICKET_RATE.set(minute, hits + 1);
+    const now = new Date().toISOString();
+    const info = db.prepare(`INSERT INTO tickets (kind, location_id, location_name, name, address, city, lat, lng, message, contact, status, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?, 'new', ?, ?)`)
+      .run(kind, loc ? loc.id : null, loc ? loc.name : null, name || null, address || null, city || (loc ? loc.city : null),
+        lat, lng, message.trim(), contact || null, now, now);
+    return { ok: true, id: Number(info.lastInsertRowid), kind };
+  }
+
+  route('POST', '/api/v1/tickets', (ctx) => createTicket(ctx, null));
+  // Alte App-Versionen schicken weiterhin /reports; das wird zu einer Änderungsmeldung.
+  route('POST', '/api/v1/reports', (ctx) => createTicket(ctx, 'change'));
 }
