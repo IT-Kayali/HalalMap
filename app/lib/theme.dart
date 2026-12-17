@@ -4,12 +4,28 @@ const Color brandGreen = Color(0xFF0E7C5A);
 const Color brandGreenDark = Color(0xFF0A5C43);
 const Color brandSand = Color(0xFFF6F4EF);
 
-ThemeData buildTheme(Brightness brightness) {
+/// Gut lesbare Textfarbe auf einer Fläche in [background] (WCAG-Kontrast).
+Color readableOn(Color background) {
+  final l = background.computeLuminance();
+  final onWhite = (1.05) / (l + 0.05);
+  final onBlack = (l + 0.05) / 0.05;
+  return onWhite >= onBlack ? Colors.white : const Color(0xFF111814);
+}
+
+/// Hebt eine Farbe an, damit sie auf dunklem Grund sichtbar bleibt.
+Color liftForDark(Color color) {
+  if (color.computeLuminance() >= 0.18) return color;
+  return Color.lerp(color, Colors.white, 0.4) ?? color;
+}
+
+ThemeData buildTheme(Brightness brightness, {Color brandColor = brandGreen}) {
   final isDark = brightness == Brightness.dark;
+  final primary = isDark ? liftForDark(brandColor) : brandColor;
   final scheme = ColorScheme.fromSeed(
-    seedColor: brandGreen,
+    seedColor: brandColor,
     brightness: brightness,
-    primary: isDark ? const Color(0xFF4FC79B) : brandGreen,
+    primary: primary,
+    onPrimary: readableOn(primary),
     surface: isDark ? const Color(0xFF121916) : Colors.white,
   );
   final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: brightness);

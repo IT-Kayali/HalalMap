@@ -47,12 +47,18 @@ Der Import legt nichts in der App an: neue Zeilen sind zunächst „Prüfung aus
 
 ## Fotos als ZIP
 
-- Bilder als JPG, PNG, WEBP oder GIF, je bis 4 MB.
+- Bilder als JPG, PNG, WEBP, GIF oder BMP, je bis 4 MB. Das echte Format wird an den ersten Bytes erkannt: eine falsch benannte Datei wird richtig gespeichert, eine Datei, die kein Bild ist, wird abgelehnt.
+- HEIC, AVIF, TIFF, PDF und SVG werden nicht übernommen und einzeln mit Grund gemeldet (iPhone-Fotos vorher als JPG exportieren).
+- Zwei Modi: **Hinzufügen** (vorhandene Fotos bleiben) und **Ersetzen** (vorhandene Fotos der zugeordneten Läden werden vorher gelöscht).
 - Zuordnung in dieser Reihenfolge:
   1. Tabelle `fotos.xlsx` oder `fotos.csv` im ZIP mit den Spalten **Datei** und **Standort** (Standort-Nummer, oder `Name|Stadt`, oder Name).
   2. Dateiname beginnt mit der Standort-Nummer: `12-foto.jpg`.
   3. Dateiname entspricht dem Standortnamen (ohne Endung), aber nur wenn genau ein Standort so heißt.
-- Nicht zuordenbare oder mehrdeutige Bilder werden nur aufgelistet, es wird nichts geraten. Bei zwei Filialen gleichen Namens heißt es dann ausdrücklich „mehrere Standorte heißen …“.
+- Nach dem Import zeigt das Panel jede Datei mit Ergebnis: hinzugefügt, ersetzt oder nicht übernommen – mit Grund (Format, Größe, kein Standort, mehrdeutiger Name, kein gültiges Bild). Nicht zuordenbare oder mehrdeutige Bilder werden nur aufgelistet, es wird nichts geraten. Bei zwei Filialen gleichen Namens heißt es dann ausdrücklich „mehrere Standorte heißen …“.
+
+## Farben
+
+Unter **Einstellungen → Farben** stehen zwei Farben: die der App und die des Admin-Panels. Beide als `#RRGGBB`, mit sieben Vorgaben. Das Panel zeigt den Kontrast zu Weiß und zu dunklem Grund an und warnt unter 4,5:1; die Textfarbe auf der Farbe wird automatisch gewählt. In der App gilt die Farbe hell und dunkel; ist sie zu dunkel für den Dunkelmodus, wird sie dort aufgehellt.
 
 ## Grenzen
 

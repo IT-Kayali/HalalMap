@@ -162,8 +162,8 @@ Neu geprüft nach dem Ausbau vom 17.12. (Quellen, Tickets, Zertifikate, Fotos, E
 | --- | --- |
 | `server/test/api.test.js` | 100 von 100 Prüfungen bestanden |
 | `server/test/stage2.test.js` | 93 von 93 Prüfungen bestanden |
-| `server/test/features.test.js` (neu) | 93 von 93 Prüfungen bestanden |
-| `app/test/widget_test.dart` | 19 von 19 Prüfungen bestanden |
+| `server/test/features.test.js` (neu) | 112 von 112 Prüfungen bestanden |
+| `app/test/widget_test.dart` | 23 von 23 Prüfungen bestanden |
 | `flutter analyze` | 0 Fehler, 0 Warnungen (nur Hinweise zu veralteten Flutter-APIs) |
 
 Der neue Server-Test deckt ab: Quelle und Zertifikatsprüfer in der öffentlichen Schnittstelle, alle vier Melde-Arten samt Ablehnung unvollständiger Meldungen, die alte `/reports`-Schnittstelle, Ticket-Liste mit Zählern, Statuswechsel und Notiz, Standort-Entwurf aus einer Meldung (und die Ablehnung eines zweiten Entwurfs), die Übersicht aller Geschäfte, Excel-Export (Datei wird mit einem echten XLSX-Leser wieder eingelesen), Excel-Import mit Vorschau, Aktualisierung statt Verdopplung, Quelle und Zertifikatsprüfer im Import sowie Foto-ZIP mit Tabelle und die Meldung nicht zuordenbarer Bilder.
@@ -179,3 +179,7 @@ Der Import ordnet Zeilen nicht mehr über den Namen allein zu. Geprüft mit erfu
 ## Nachtrag 17.12.: Schnellansichten in der Übersicht
 
 Die Seite "Geschäfte" zeigt je Standort die Schnellansichten (gesamt und letzte 30 Tage). Geprüft: drei Ereignisse mit drei verschiedenen Sitzungskennungen ergeben in der Übersicht und in der Statistik dieselbe Zahl 3; die öffentliche Standort-Schnittstelle enthält kein Feld dafür. Im Browser gegengeprüft (Übersicht 6, Statistik 3).
+
+## Nachtrag 17.12.: Fotos und Farben
+
+Foto-Import geprüft mit: Datei über die Tabelle zugeordnet, Datei über den Namen des Ladens, BMP übernommen, HEIC mit Formatgrund abgelehnt, Textdatei als "keine Bilddatei" gemeldet, eine Datei mit Bild-Endung aber falschem Inhalt abgelehnt, Modus "ersetzen" löscht die alten Fotos des Ladens und lässt genau eines übrig, Modus "hinzufügen" lässt sie stehen, mehrdeutiger Name wird keinem Laden zugeordnet. Farben: ungültige Farbe wird mit Feldfehler abgelehnt, gültige Farbe erscheint in der App-Konfiguration, Admin-Farbe wird gespeichert. In der App: Textfarbe passt sich an, Kontrast über 4,4:1 hell und dunkel, Standard-Grün ohne Angabe, ungültiger Wert fällt auf das Standard-Grün zurück.

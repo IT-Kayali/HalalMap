@@ -6,6 +6,7 @@ import 'package:halalmap_app/report.dart';
 import 'dart:math' as math;
 
 import 'package:halalmap_app/state.dart';
+import 'package:halalmap_app/theme.dart';
 import 'package:halalmap_app/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:halalmap_app/models.dart';
@@ -244,6 +245,50 @@ void main() {
       });
       expect(location.source, isNull);
       expect(location.halal.certificate, isNull);
+    });
+  });
+
+  group('Farbe der App', () {
+    double contrast(Color a, Color b) {
+      final l1 = a.computeLuminance();
+      final l2 = b.computeLuminance();
+      final hi = l1 > l2 ? l1 : l2;
+      final lo = l1 > l2 ? l2 : l1;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    test('Textfarbe passt sich der Fläche an', () {
+      expect(readableOn(const Color(0xFF0E7C5A)), Colors.white);
+      expect(readableOn(const Color(0xFFFFE066)), const Color(0xFF111814));
+    });
+
+    test('helle Farbe bleibt lesbar, dunkle wird im Dunkelmodus angehoben', () {
+      const brand = Color(0xFF1D4ED8);
+      final light = buildTheme(Brightness.light, brandColor: brand);
+      expect(light.colorScheme.primary, brand);
+      expect(contrast(light.colorScheme.primary, light.colorScheme.onPrimary), greaterThan(4.4));
+      final dark = buildTheme(Brightness.dark, brandColor: brand);
+      expect(dark.colorScheme.primary.computeLuminance(), greaterThan(brand.computeLuminance()));
+      expect(contrast(dark.colorScheme.primary, dark.colorScheme.onPrimary), greaterThan(4.4));
+    });
+
+    test('ohne Angabe bleibt das Standard-Grün', () {
+      final theme = buildTheme(Brightness.light);
+      expect(theme.colorScheme.primary, brandGreen);
+    });
+
+    test('AppState liest die Farbe aus der Konfiguration', () {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      expect(state.brandColor, brandGreen);
+      state.config = {
+        'branding': {'brandColor': '#9D174D'},
+      };
+      expect(state.brandColor, const Color(0xFF9D174D));
+      state.config = {
+        'branding': {'brandColor': 'rot'},
+      };
+      expect(state.brandColor, brandGreen);
     });
   });
 

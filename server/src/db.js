@@ -327,6 +327,9 @@ export const DEFAULT_SETTINGS = {
   route_provider: 'osrm',
   route_api_key: '',
   version: '1.1.0',
+  // Farbe der App und des Admin-Panels. Hex mit #, wird im Admin geprüft.
+  brand_color: '#0E7C5A',
+  admin_color: '#0E7C5A',
   ads_enabled: '1',
   // Werbe-Popup in der App: standardmäßig aus, Häufigkeit und Pause einstellbar
   ad_popup_enabled: '0',

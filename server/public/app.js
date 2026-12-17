@@ -10,6 +10,82 @@ function esc(value) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
+/* ---------------- Farben ---------------- */
+// Vorgaben mit gut lesbarem Kontrast auf Weiß und auf dunklem Grund.
+const COLOR_PRESETS = [
+  { hex: '#0E7C5A', name: 'Grün (Standard)' },
+  { hex: '#0B6E4F', name: 'Dunkelgrün' },
+  { hex: '#1D4ED8', name: 'Blau' },
+  { hex: '#7C3AED', name: 'Violett' },
+  { hex: '#B45309', name: 'Bernstein' },
+  { hex: '#9D174D', name: 'Beere' },
+  { hex: '#0F766E', name: 'Petrol' },
+];
+
+function hexToRgb(hex) {
+  const v = String(hex || '').replace('#', '');
+  if (v.length !== 6) return null;
+  return { r: parseInt(v.slice(0, 2), 16), g: parseInt(v.slice(2, 4), 16), b: parseInt(v.slice(4, 6), 16) };
+}
+function rgbToHex({ r, g, b }) {
+  const c = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+function mixHex(hex, target, amount) {
+  const a = hexToRgb(hex); const b = hexToRgb(target);
+  if (!a || !b) return hex;
+  return rgbToHex({ r: a.r + (b.r - a.r) * amount, g: a.g + (b.g - a.g) * amount, b: a.b + (b.b - a.b) * amount });
+}
+function relLuminance(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return 0;
+  const ch = v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * ch(rgb.r) + 0.7152 * ch(rgb.g) + 0.0722 * ch(rgb.b);
+}
+function contrastRatio(a, b) {
+  const l1 = relLuminance(a); const l2 = relLuminance(b);
+  const [hi, lo] = l1 > l2 ? [l1, l2] : [l2, l1];
+  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+}
+function readableOn(hex) {
+  return contrastRatio(hex, '#ffffff') >= contrastRatio(hex, '#111814') ? '#ffffff' : '#111814';
+}
+function isValidHex(value) { return /^#[0-9a-fA-F]{6}$/.test(String(value || '')); }
+
+/// Setzt die Farbvariablen des Admin-Panels, hell und dunkel getrennt.
+function applyAdminColor(hex) {
+  const color = isValidHex(hex) ? hex : '#0E7C5A';
+  const onColor = readableOn(color);
+  const dark = mixHex(color, '#000000', 0.22);
+  const soft = mixHex(color, '#ffffff', 0.9);
+  const lightForDarkMode = relLuminance(color) < 0.18 ? mixHex(color, '#ffffff', 0.4) : color;
+  const softDark = mixHex(lightForDarkMode, '#0c1210', 0.82);
+  let el = document.getElementById('brand-style');
+  if (!el) {
+    el = document.createElement('style');
+    el.id = 'brand-style';
+    document.head.appendChild(el);
+  }
+  el.textContent = `
+    :root { --green: ${color}; --green-dark: ${dark}; --green-soft: ${soft}; --on-green: ${onColor}; }
+    @media (prefers-color-scheme: dark) {
+      :root { --green: ${lightForDarkMode}; --green-dark: ${mixHex(lightForDarkMode, '#ffffff', 0.18)}; --green-soft: ${softDark}; --on-green: ${readableOn(lightForDarkMode)}; }
+    }`;
+}
+
+function colorHint(hex) {
+  if (!isValidHex(hex)) return '<span class="form-error">Bitte als #RRGGBB angeben.</span>';
+  const onWhite = contrastRatio(hex, '#ffffff');
+  const onDark = contrastRatio(hex, '#0c1210');
+  const text = readableOn(hex);
+  const best = Math.max(onWhite, onDark);
+  const warning = best < 4.5
+    ? `<div class="form-error small">Kontrast nur ${best}:1 – Text auf dieser Farbe ist schwer lesbar. Bitte dunkler oder heller wählen.</div>`
+    : '';
+  return `<span class="color-preview" style="background:${hex};color:${text}">Aa</span>
+    <span class="muted small">Kontrast ${onWhite}:1 auf Weiß, ${onDark}:1 auf dunklem Grund. Textfarbe wird automatisch ${text === '#ffffff' ? 'weiß' : 'dunkel'}.</span>${warning}`;
+}
+
 function fmtDate(value) {
   if (!value) return '–';
   const d = new Date(String(value).length <= 10 ? `${value}T00:00:00` : value);
@@ -726,13 +802,23 @@ function openExcelImportDialog(params, after) {
 }
 
 /* ---------------- Fotos als ZIP ---------------- */
+const PHOTO_STATUS_LABEL = { added: 'hinzugefügt', replaced: 'ersetzt', skipped: 'übersprungen', info: 'gelesen' };
+
 function openPhotoImportDialog(after) {
   const root = $('#modal-root');
-  root.innerHTML = `<div class="modal-backdrop"><div class="modal">
+  root.innerHTML = `<div class="modal-backdrop"><div class="modal" style="max-width:720px">
     <h2>Fotos als ZIP</h2>
-    <p class="muted small">ZIP mit Bildern (JPG, PNG, WEBP, GIF, je bis 4 MB). Zuordnung: Dateiname beginnt mit der Standort-Nummer (<code>12-foto.jpg</code>),
-      oder es liegt eine Tabelle <code>fotos.xlsx</code> bzw. <code>fotos.csv</code> mit den Spalten <strong>Datei</strong> und <strong>Standort</strong> (Name oder Name|Stadt) im ZIP.
-      Ohne Tabelle wird der Dateiname als Standortname versucht. Nicht zuordenbare Bilder werden nur gemeldet, nichts wird geraten.</p>
+    <p class="muted small">ZIP mit Bildern. Formate: JPG, PNG, WEBP, GIF, BMP, je bis 4 MB. Andere Formate (HEIC, AVIF, TIFF, PDF, SVG) werden nicht übernommen und einzeln mit Grund gemeldet.</p>
+    <p class="muted small">Zuordnung: Tabelle <code>fotos.xlsx</code> oder <code>fotos.csv</code> mit den Spalten <strong>Datei</strong> und <strong>Standort</strong> (Nummer oder Name oder Name|Stadt),
+      sonst die Standort-Nummer am Anfang des Dateinamens (<code>12-foto.jpg</code>), sonst der Dateiname als Name des Ladens. Ist der Name mehrdeutig, wird nichts zugeordnet.</p>
+    <div class="form-grid" style="margin:12px 0">
+      <label>Was soll mit vorhandenen Fotos passieren?
+        <select id="zip-mode">
+          <option value="append">Hinzufügen – vorhandene Fotos bleiben</option>
+          <option value="replace">Ersetzen – vorhandene Fotos des Ladens werden gelöscht</option>
+        </select>
+      </label>
+    </div>
     <input type="file" id="zip-file" accept=".zip,application/zip">
     <div id="zip-result" class="small"></div>
     <div class="modal-actions"><button class="btn" id="zip-cancel">Schließen</button><button class="btn btn-primary" id="zip-run" disabled>Importieren</button></div>
@@ -749,11 +835,19 @@ function openPhotoImportDialog(after) {
   });
   root.querySelector('#zip-run').addEventListener('click', async () => {
     try {
-      const res = await api('/api/v1/admin/photos/import', { method: 'POST', body: { dataBase64: base64 } });
-      root.querySelector('#zip-result').innerHTML = `<p><strong>${res.attached}</strong> Bilder zugeordnet, ${res.skipped} übersprungen.</p>
-        ${res.unmatched.length ? `<p class="muted">Ohne Standort: ${res.unmatched.slice(0, 20).map(esc).join(', ')}</p>` : ''}
-        ${res.errors.length ? `<p class="form-error">${res.errors.slice(0, 10).map(esc).join('<br>')}</p>` : ''}`;
-      toast(`${res.attached} Bilder importiert.`);
+      const res = await api('/api/v1/admin/photos/import', { method: 'POST', body: { dataBase64: base64, mode: root.querySelector('#zip-mode').value } });
+      const bad = (res.report || []).filter(r => r.status === 'skipped');
+      root.querySelector('#zip-result').innerHTML = `
+        <p><strong>${res.added}</strong> hinzugefügt, <strong>${res.replaced}</strong> ersetzt, <strong>${res.skipped}</strong> nicht übernommen.</p>
+        ${bad.length ? `<p><strong>Nicht übernommen:</strong></p>
+          <div class="table-wrap" style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px">
+            <table><thead><tr><th>Datei</th><th>Grund</th></tr></thead><tbody>
+              ${bad.map(r => `<tr><td>${esc(r.file)}</td><td>${esc(r.reason || '')}</td></tr>`).join('')}
+            </tbody></table>
+          </div>` : ''}
+        ${(res.report || []).some(r => r.status === 'added' || r.status === 'replaced') ? `<details style="margin-top:10px"><summary class="small">Zugeordnete Dateien anzeigen</summary>
+          <ul class="small" style="max-height:200px;overflow:auto">${(res.report || []).filter(r => r.status === 'added' || r.status === 'replaced').map(r => `<li>${esc(r.file)} → ${esc(r.locationName || '')}${r.city ? ', ' + esc(r.city) : ''} (${PHOTO_STATUS_LABEL[r.status] || r.status})</li>`).join('')}</ul></details>` : ''}`;
+      toast(`${res.added} hinzugefügt, ${res.replaced} ersetzt, ${res.skipped} nicht übernommen.`, res.skipped > 0);
       if (after) after();
     } catch (err) { toast(err.message, true); }
   });
@@ -1046,6 +1140,18 @@ async function renderSettings() {
         <div class="toolbar"><button class="btn" id="backup-download">Sicherung herunterladen</button><label class="btn" style="cursor:pointer">Sicherung einspielen<input type="file" id="backup-file" accept=".json" style="display:none"></label></div>
       </div>
       <div class="card">
+        <div class="card-head"><h2>Farben</h2></div>
+        <p class="muted small">Farbe der App und des Admin-Panels. Die Textfarbe auf der Farbe wird automatisch so gewählt, dass sie lesbar bleibt; bei zu wenig Kontrast erscheint ein Hinweis. Gilt in der App hell und dunkel.</p>
+        <div class="form-grid">
+          <label>Farbe der App<input data-s="brand_color" id="brand-color" value="${esc(s.brand_color || '#0E7C5A')}" placeholder="#0E7C5A"><span id="brand-hint">${colorHint(s.brand_color || '#0E7C5A')}</span></label>
+          <label>Farbe im Admin-Panel<input data-s="admin_color" id="admin-color" value="${esc(s.admin_color || '#0E7C5A')}" placeholder="#0E7C5A"><span id="admin-hint">${colorHint(s.admin_color || '#0E7C5A')}</span></label>
+          <label class="full">Vorgaben
+            <span class="range" style="flex-wrap:wrap;gap:8px">${COLOR_PRESETS.map(p => `<button type="button" class="btn btn-sm" data-preset="${p.hex}" title="${esc(p.name)}"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${p.hex};margin-right:6px"></span>${esc(p.name)}</button>`).join('')}</span>
+            <span class="muted small">Ein Klick setzt beide Farben. Danach speichern.</span>
+          </label>
+        </div>
+      </div>
+      <div class="card">
         <div class="card-head"><h2>Rechtliches</h2></div>
         <div class="form-grid">
           <label class="full">Impressum<textarea data-s="imprint" rows="8">${esc(s.imprint)}</textarea></label>
@@ -1061,12 +1167,31 @@ async function renderSettings() {
         <button class="btn" id="pw-save" style="margin-top:12px">Passwort ändern</button>
       </div>
     </div>`;
+  const updateHint = (input, hintId) => {
+    const box = document.getElementById(hintId);
+    if (box) box.innerHTML = colorHint(input.value.trim());
+  };
+  const brandInput = $('#brand-color');
+  const adminInput = $('#admin-color');
+  brandInput.addEventListener('input', () => updateHint(brandInput, 'brand-hint'));
+  adminInput.addEventListener('input', () => {
+    updateHint(adminInput, 'admin-hint');
+    if (isValidHex(adminInput.value.trim())) applyAdminColor(adminInput.value.trim());
+  });
+  document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+    brandInput.value = b.dataset.preset;
+    adminInput.value = b.dataset.preset;
+    updateHint(brandInput, 'brand-hint');
+    updateHint(adminInput, 'admin-hint');
+    applyAdminColor(b.dataset.preset);
+  }));
   $('#save-settings').addEventListener('click', async () => {
     const body = {};
     document.querySelectorAll('[data-s]').forEach(el => { body[el.dataset.s] = el.value; });
     try {
       const res = await api('/api/v1/admin/settings', { method: 'PUT', body });
       state.settings = res.settings;
+      applyAdminColor(res.settings.admin_color);
       showApp();
       toast('Einstellungen gespeichert.');
     } catch (e) { toast(e.message, true); }
@@ -1144,6 +1269,7 @@ async function boot() {
       state.user = res.user;
       await loadBasics();
       state.settings = (await api('/api/v1/admin/me')).settings;
+      applyAdminColor(state.settings.admin_color);
       showApp();
       if (!location.hash || location.hash === '#') location.hash = '#/dashboard';
       await route();
@@ -1162,6 +1288,7 @@ async function boot() {
     const me = await api('/api/v1/admin/me');
     state.user = me.user;
     state.settings = me.settings;
+    applyAdminColor(me.settings.admin_color);
     await loadBasics();
     showApp();
     if (!location.hash || location.hash === '#') location.hash = '#/dashboard';

@@ -230,7 +230,7 @@ class SettingsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: Text(l.t('version')),
-              subtitle: Text('1.4.0 (5)'),
+              subtitle: Text('1.5.0 (6)'),
             ),
           ]),
         ),

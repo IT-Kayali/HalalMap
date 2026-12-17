@@ -45,6 +45,17 @@ class AppState extends ChangeNotifier {
 
   List<AppLocation> all = [];
   Map<String, dynamic> config = {};
+
+  /// Farbe der App aus der Server-Konfiguration (Admin: Einstellungen → Farben).
+  /// Ohne Angabe bleibt das Standard-Grün.
+  Color get brandColor {
+    final branding = config['branding'];
+    if (branding is Map<String, dynamic>) {
+      final raw = branding['brandColor'];
+      if (raw is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(raw)) return colorFromHex(raw);
+    }
+    return const Color(0xFF0E7C5A);
+  }
   List<Category> categories = [];
   List<CityInfo> cities = [];
   bool loading = true;

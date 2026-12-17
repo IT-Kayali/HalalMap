@@ -1,3 +1,11 @@
+## 1.5.0 – 17.12.2026
+
+- Fotos im Sammelimport: Dateiname = Name des Ladens wird automatisch zugeordnet, dazu weiterhin Standort-Nummer im Dateinamen oder Tabelle fotos.xlsx/csv. Zwei Modi: "hinzufügen" (vorhandene Fotos bleiben) und "ersetzen" (vorhandene Fotos des Ladens werden vorher gelöscht).
+- Formate: JPG, PNG, WEBP, GIF und BMP. Das echte Format wird an den ersten Bytes erkannt, falsch benannte Dateien werden richtig gespeichert, fremde Inhalte abgelehnt. HEIC, AVIF, TIFF, PDF und SVG werden mit klarem Grund gemeldet.
+- Bericht je Datei: hinzugefügt, ersetzt oder nicht übernommen mit Grund (Format, Größe, kein Standort, mehrdeutiger Name, kein gültiges Bild). Das Admin-Panel zeigt die Liste direkt nach dem Import.
+- Farbe der App im Admin einstellbar (Einstellungen → Farben), inklusive Vorgaben und Kontrastanzeige. Die Textfarbe auf der Farbe wird automatisch lesbar gewählt, im Dunkelmodus wird eine zu dunkle Farbe aufgehellt.
+- Farbe des Admin-Panels getrennt einstellbar; sie greift sofort, hell und dunkel.
+
 ## 1.4.1 – 17.12.2026 (nur Server und Admin-Panel, App bleibt 1.4.0)
 
 - Excel- und CSV-Import ordnet Zeilen jetzt eindeutig zu: zuerst über die Standort-ID (Spalte "Nr"), dann über Straße + Hausnummer und Stadt oder PLZ, zuletzt über Name + Stadt und nur ohne Adressabweichung. Mehrdeutige Treffer und abweichende Adressen werden als Konflikt mit Zeile und Grund in der Vorschau gemeldet und nicht geschrieben.

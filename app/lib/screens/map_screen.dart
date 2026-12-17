@@ -7,7 +7,6 @@ import 'package:latlong2/latlong.dart';
 import '../models.dart';
 import '../sheets.dart';
 import '../state.dart';
-import '../theme.dart';
 import '../util.dart';
 import '../widgets.dart';
 
@@ -248,16 +247,17 @@ class _ClusterPin extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Center(
       child: Container(
         width: 48, height: 48,
         decoration: BoxDecoration(
-          color: brandGreen,
+          color: scheme.primary,
           shape: BoxShape.circle,
           border: Border.all(color: Colors.white, width: 3),
           boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 3))],
         ),
-        child: Center(child: Text('$count', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15))),
+        child: Center(child: Text('$count', style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w700, fontSize: 15))),
       ),
     );
   }

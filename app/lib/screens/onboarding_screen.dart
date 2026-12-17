@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../l10n.dart';
 import '../push_service.dart';
 import '../state.dart';
-import '../theme.dart';
 
 /// Einführung beim ersten Start: Vorstellung, Sprache, Darstellung,
 /// Standort und Meldungen (getrennt, jeweils freiwillig) und die Wahl,
@@ -128,15 +127,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         children: [
           const SizedBox(height: 8),
           Center(
-            child: Container(
-              width: 96,
-              height: 96,
-              decoration: BoxDecoration(
-                color: brandGreen,
-                borderRadius: BorderRadius.circular(28),
-              ),
-              child: const Icon(Icons.map_rounded, size: 52, color: Colors.white),
-            ),
+            child: Builder(builder: (ctx) {
+              final scheme = Theme.of(ctx).colorScheme;
+              return Container(
+                width: 96,
+                height: 96,
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Icon(Icons.map_rounded, size: 52, color: scheme.onPrimary),
+              );
+            }),
           ),
           const SizedBox(height: 28),
           Text(l.t('onboardingWelcomeTitle'), style: theme.textTheme.headlineSmall),

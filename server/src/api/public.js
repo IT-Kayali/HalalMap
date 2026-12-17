@@ -102,6 +102,7 @@ export function registerPublicRoutes(db) {
     return {
       appName: s.app_name,
       version: s.version,
+      branding: { brandColor: s.brand_color || '#0E7C5A' },
       defaultLanguage: s.default_language,
       languages: ['ar', 'de', 'en', 'fr'],
       supportedCountries: countries.length ? countries : String(s.supported_countries).split(','),

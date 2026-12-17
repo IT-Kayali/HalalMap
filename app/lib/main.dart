@@ -65,8 +65,8 @@ class _HalalMapAppState extends State<HalalMapApp> {
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
-            theme: buildTheme(Brightness.light),
-            darkTheme: buildTheme(Brightness.dark),
+            theme: buildTheme(Brightness.light, brandColor: _state.brandColor),
+            darkTheme: buildTheme(Brightness.dark, brandColor: _state.brandColor),
             themeMode: _state.themeMode,
             home: _state.loading
                 ? const _SplashScreen()

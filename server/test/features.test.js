@@ -137,7 +137,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const photoRes = await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: zip.toString('base64') } });
   eq(photoRes.status, 200, 'Foto-ZIP wird angenommen');
   eq(photoRes.json.attached, 2, 'zwei Bilder zugeordnet', photoRes.json);
-  ok(photoRes.json.unmatched.includes('unbekannt.jpg'), 'nicht zuordenbares Bild wird gemeldet');
+  ok(photoRes.json.unmatched.some(u => u.startsWith('unbekannt.jpg')), 'nicht zuordenbares Bild wird gemeldet', photoRes.json.unmatched);
   const afterPhotos = await api(`/api/v1/admin/locations/${created.id}`, { cookie });
   ok(afterPhotos.json.location.images.length >= 1, 'Bild hängt am richtigen Standort');
   const publicAfter = await api(`/api/v1/locations/${created.id}`);
@@ -261,6 +261,59 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   ok(stats.status === 200 && Array.isArray(stats.json.locations), 'Statistik liefert die Standortzahlen weiter');
   const statsRow = (stats.json.locations || []).find(l => l.id === firstLoc.id);
   ok(statsRow && statsRow.pin_click >= 3, 'Statistik zählt dieselben Schnellansichten', statsRow && statsRow.pin_click);
+
+  console.log('[12] Farben einstellbar');
+  const badColor = await api('/api/v1/admin/settings', { method: 'PUT', cookie, body: { brand_color: 'grün' } });
+  eq(badColor.status, 400, 'ungültige Farbe wird abgelehnt');
+  ok(badColor.json && badColor.json.fields && badColor.json.fields.brand_color, 'Fehler nennt das Feld', badColor.json && badColor.json.fields);
+  const goodColor = await api('/api/v1/admin/settings', { method: 'PUT', cookie, body: { brand_color: '#1D4ED8', admin_color: '#0F766E' } });
+  eq(goodColor.status, 200, 'gültige Farben werden gespeichert');
+  const cfgColor = await api('/api/v1/config');
+  eq(cfgColor.json.branding.brandColor, '#1D4ED8', 'App-Konfiguration liefert die Farbe');
+  const adminColor = await api('/api/v1/admin/settings', { cookie });
+  eq(adminColor.json.settings.admin_color, '#0F766E', 'Admin-Farbe ist gespeichert');
+  const back = await api('/api/v1/admin/settings', { method: 'PUT', cookie, body: { brand_color: '#0E7C5A', admin_color: '#0E7C5A' } });
+  eq(back.status, 200, 'Farbe lässt sich zurücksetzen');
+
+  console.log('[13] Foto-Import: Name, Formate, Ersetzen, Fehlerbericht');
+  const BMP = Buffer.concat([Buffer.from('BM'), Buffer.alloc(60)]);
+  const photoTarget = (await api('/api/v1/admin/locations?q=Excel%20D%C3%B6ner&perPage=1', { cookie })).json.items[0];
+  const nameForFile = 'excel-doener.jpg';
+  const zip3 = createZip([
+    { name: 'fotos.csv', data: 'Datei;Standort\nexcel-doener.jpg;Excel Döner\n' },
+    { name: nameForFile, data: PNG },
+    { name: 'excel-baeckerei.bmp', data: BMP },
+    { name: 'iphone-bild.heic', data: Buffer.from('heic-heic-heic-heic') },
+    { name: 'notiz.txt', data: 'kein Bild' },
+    { name: 'kaputt.jpg', data: Buffer.from('das ist kein jpeg') },
+  ]);
+  const photoRun = await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: zip3.toString('base64'), mode: 'append' } });
+  eq(photoRun.status, 200, 'Foto-Import antwortet');
+  eq(photoRun.json.added, 2, 'zwei Bilder übernommen (JPG per Tabelle, BMP per Name)', photoRun.json);
+  eq(photoRun.json.skipped, 3, 'drei Dateien nicht übernommen', photoRun.json.report);
+  const reasons = (photoRun.json.report || []).filter(r => r.status === 'skipped').map(r => `${r.file}: ${r.reason}`).join(' | ');
+  ok(/iphone-bild\.heic/.test(reasons) && /HEIC/.test(reasons), 'HEIC wird mit Formatgrund gemeldet', reasons);
+  ok(/notiz\.txt/.test(reasons) && /keine Bilddatei/.test(reasons), 'Textdatei wird gemeldet', reasons);
+  ok(/kaputt\.jpg/.test(reasons) && /kein gültiges Bild/.test(reasons), 'falsche Bilddatei wird gemeldet', reasons);
+  ok((photoRun.json.report || []).some(r => r.status === 'added' && r.locationId === photoTarget.id && r.locationName === 'Excel Döner'), 'Bericht nennt den zugeordneten Standort', photoRun.json.report);
+  const bmpLoc = (await api('/api/v1/admin/locations?q=Excel%20B%C3%A4ckerei&perPage=1', { cookie })).json.items[0];
+  const bmpAfter = await api(`/api/v1/admin/locations/${bmpLoc.id}`, { cookie });
+  ok(bmpAfter.json.location.images.some(i => i.url.endsWith('.bmp')), 'BMP wird gespeichert');
+
+  // Ersetzen: vorhandene Fotos des Ladens werden entfernt.
+  const beforeReplace = await api(`/api/v1/admin/locations/${photoTarget.id}`, { cookie });
+  ok(beforeReplace.json.location.images.length >= 1, 'vor dem Ersetzen gibt es Fotos');
+  const zipReplace = createZip([{ name: 'excel-doener-2.jpg', data: PNG }]);
+  const replaced = await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: zipReplace.toString('base64'), mode: 'replace' } });
+  eq(replaced.json.replaced, 1, 'Ersetzen wird gezählt', replaced.json);
+  const afterReplace = await api(`/api/v1/admin/locations/${photoTarget.id}`, { cookie });
+  eq(afterReplace.json.location.images.length, 1, 'nach dem Ersetzen bleibt genau ein Foto');
+
+  // Zusätzlich: gleiche Datei nochmal im Modus "hinzufügen".
+  const appended = await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: zipReplace.toString('base64'), mode: 'append' } });
+  eq(appended.json.added, 1, 'Hinzufügen zählt ein weiteres Foto');
+  const afterAppend = await api(`/api/v1/admin/locations/${photoTarget.id}`, { cookie });
+  eq(afterAppend.json.location.images.length, 2, 'vorhandene Fotos bleiben beim Hinzufügen');
 
   console.log(`\n=== Ergebnis: ${pass} Prüfungen bestanden, ${failures.length} fehlgeschlagen ===`);
   if (failures.length) { console.log(failures.map(f => ` - ${f}`).join('\n')); process.exitCode = 1; }
