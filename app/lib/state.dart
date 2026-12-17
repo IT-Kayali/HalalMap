@@ -597,4 +597,25 @@ class AppState extends ChangeNotifier {
   Future<void> report(int id, String message) async {
     await ApiClient(serverUrl).reportError(id, message);
   }
+
+  /// Schickt eine Meldung als Ticket an den Server (geschlossen, Änderung, neu, hinzufügen).
+  Future<void> sendTicket({
+    required String kind,
+    required String message,
+    int? locationId,
+    String? name,
+    String? address,
+    String? city,
+    String? contact,
+  }) async {
+    await ApiClient(serverUrl).createTicket(
+      kind: kind,
+      message: message,
+      locationId: locationId,
+      name: name,
+      address: address,
+      city: city,
+      contact: contact,
+    );
+  }
 }

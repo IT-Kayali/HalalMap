@@ -58,12 +58,29 @@ class HalalCertificate {
   final String? name;
   final String? issuer;
   final String? validUntil;
-  const HalalCertificate({this.name, this.issuer, this.validUntil});
+  final String? checkedBy;
+  final String? checkedAt;
+  const HalalCertificate({this.name, this.issuer, this.validUntil, this.checkedBy, this.checkedAt});
 
-  factory HalalCertificate.fromJson(Map<String, dynamic> j) =>
-      HalalCertificate(name: j['name'] as String?, issuer: j['issuer'] as String?, validUntil: j['validUntil'] as String?);
+  factory HalalCertificate.fromJson(Map<String, dynamic> j) => HalalCertificate(
+        name: j['name'] as String?,
+        issuer: j['issuer'] as String?,
+        validUntil: j['validUntil'] as String?,
+        checkedBy: j['checkedBy'] as String?,
+        checkedAt: j['checkedAt'] as String?,
+      );
 
   bool get isEmpty => (name == null || name!.isEmpty) && (issuer == null || issuer!.isEmpty) && validUntil == null;
+}
+
+/// Herkunft der Angaben: OpenStreetMap, Website, Telefonat, Besuch.
+class LocationSource {
+  final String label;
+  final String? url;
+  const LocationSource({required this.label, this.url});
+
+  factory LocationSource.fromJson(Map<String, dynamic> j) =>
+      LocationSource(label: (j['label'] as String?) ?? '', url: j['url'] as String?);
 }
 
 class HalalInfo {
@@ -112,6 +129,7 @@ class AppLocation {
   final String? priceRange;
   final double? distanceKm;
   final bool isDemo;
+  final LocationSource? source;
 
   const AppLocation({
     required this.id,
@@ -141,6 +159,7 @@ class AppLocation {
     this.priceRange,
     this.distanceKm,
     required this.isDemo,
+    this.source,
   });
 
   String categoryName(String lang) => categoryNames[lang] ?? categoryNames['de'] ?? category;
@@ -204,6 +223,7 @@ class AppLocation {
       priceRange: j['priceRange'] as String?,
       distanceKm: (j['distanceKm'] as num?)?.toDouble(),
       isDemo: j['isDemo'] as bool? ?? false,
+      source: j['source'] is Map<String, dynamic> ? LocationSource.fromJson(j['source'] as Map<String, dynamic>) : null,
     );
   }
 
@@ -213,7 +233,7 @@ class AppLocation {
         country: country, lat: lat, lng: lng, phone: phone, website: website, instagram: instagram,
         facebook: facebook, tiktok: tiktok, logoUrl: logoUrl, images: images, openingHours: openingHours,
         hasOpeningHours: hasOpeningHours, openNow: openNow ?? this.openNow, halal: halal,
-        priceRange: priceRange, distanceKm: distanceKm ?? this.distanceKm, isDemo: isDemo,
+        priceRange: priceRange, distanceKm: distanceKm ?? this.distanceKm, isDemo: isDemo, source: source,
       );
 
   Map<String, dynamic> toJson() => {

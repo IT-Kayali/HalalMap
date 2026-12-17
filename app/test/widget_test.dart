@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:halalmap_app/ad_popup.dart';
 import 'package:halalmap_app/l10n.dart';
+import 'package:halalmap_app/report.dart';
 import 'dart:math' as math;
 
 import 'package:halalmap_app/state.dart';
@@ -107,6 +108,16 @@ void main() {
         'routeNoService',
         'cookiesText',
         'analytics',
+        'source',
+        'certCheckedBy',
+        'reportKindClosed',
+        'reportKindChange',
+        'reportKindNew',
+        'reportKindAdd',
+        'reportSend',
+        'reportThanks',
+        'reportNeedsName',
+        'reportMissingPlace',
       ];
       for (final lang in L.supported) {
         final l = L(lang);
@@ -185,6 +196,125 @@ void main() {
       expect(AppState.devServerOverrideEnabled, isFalse);
       expect(AppState.resolveServerUrl('https://alt.example.org'), '');
       expect(AppState.resolveServerUrl(null), '');
+    });
+  });
+
+  group('Quelle und Zertifikat', () {
+    test('Quelle und Zertifikatsprüfer werden gelesen', () {
+      final location = AppLocation.fromJson({
+        'id': 3,
+        'name': 'Quellen Test',
+        'category': 'restaurant',
+        'categoryName': {'de': 'Restaurant', 'en': 'Restaurant', 'ar': 'مطعم'},
+        'address': {'city': 'Bonn', 'country': 'DE'},
+        'lat': 50.7,
+        'lng': 7.1,
+        'openingHours': <String, dynamic>{},
+        'hasOpeningHours': false,
+        'halal': {
+          'status': 'verified',
+          'lastCheck': '2026-12-01',
+          'certificate': {'name': 'HALAL Zertifikat', 'issuer': 'Teststelle e.V.', 'validUntil': '2027-06-30', 'checkedBy': 'Redaktion', 'checkedAt': '2026-12-01'},
+          'servesAlcohol': false,
+          'servesPork': false,
+        },
+        'images': <String>[],
+        'isDemo': false,
+        'source': {'label': 'OpenStreetMap', 'url': 'https://www.openstreetmap.org/'},
+      });
+      expect(location.source?.label, 'OpenStreetMap');
+      expect(location.source?.url, 'https://www.openstreetmap.org/');
+      expect(location.halal.certificate?.checkedBy, 'Redaktion');
+    });
+
+    test('ohne Quelle bleibt das Feld leer', () {
+      final location = AppLocation.fromJson({
+        'id': 4,
+        'name': 'Ohne Quelle',
+        'category': 'restaurant',
+        'categoryName': {'de': 'Restaurant', 'en': 'Restaurant', 'ar': 'مطعم'},
+        'address': {'city': 'Bonn', 'country': 'DE'},
+        'lat': 50.7,
+        'lng': 7.1,
+        'openingHours': <String, dynamic>{},
+        'hasOpeningHours': false,
+        'halal': {'status': 'pending'},
+        'images': <String>[],
+        'isDemo': true,
+      });
+      expect(location.source, isNull);
+      expect(location.halal.certificate, isNull);
+    });
+  });
+
+  group('Meldung aus der App', () {
+    AppLocation testLocation() => AppLocation.fromJson({
+          'id': 9,
+          'name': 'Meldung Test',
+          'category': 'restaurant',
+          'categoryName': {'de': 'Restaurant', 'en': 'Restaurant', 'ar': 'مطعم'},
+          'address': {'city': 'Bonn', 'country': 'DE'},
+          'lat': 50.7,
+          'lng': 7.1,
+          'openingHours': <String, dynamic>{},
+          'hasOpeningHours': false,
+          'halal': {'status': 'verified'},
+          'images': <String>[],
+          'isDemo': false,
+        });
+
+    testWidgets('bietet geschlossen, Änderung und neu eröffnet an', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      await state.setLocale('de');
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => Center(
+              child: ElevatedButton(
+                onPressed: () => showReportSheet(ctx, state, location: testLocation()),
+                child: const Text('melden'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('melden'));
+      await tester.pumpAndSettle();
+      expect(find.text('Meldung an HalalMap'), findsOneWidget);
+      expect(find.text('Geschäft geschlossen'), findsOneWidget);
+      expect(find.text('Angaben stimmen nicht'), findsOneWidget);
+      expect(find.text('Neu eröffnet'), findsOneWidget);
+      // Ohne Text keine Meldung, nur ein Hinweis.
+      await tester.tap(find.text('Meldung senden'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bitte kurz beschreiben (mindestens 5 Zeichen).'), findsOneWidget);
+    });
+
+    testWidgets('für ein fehlendes Geschäft fragt das Formular Name und Stadt ab', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      await state.setLocale('de');
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => Center(
+              child: ElevatedButton(
+                onPressed: () => showReportSheet(ctx, state),
+                child: const Text('fehlt'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('fehlt'));
+      await tester.pumpAndSettle();
+      expect(find.text('Geschäft fehlt'), findsOneWidget);
+      expect(find.text('Name des Geschäfts'), findsOneWidget);
+      expect(find.text('Stadt'), findsOneWidget);
+      await tester.tap(find.text('Meldung senden'));
+      await tester.pumpAndSettle();
+      expect(find.text('Bitte kurz beschreiben (mindestens 5 Zeichen).'), findsOneWidget);
     });
   });
 }

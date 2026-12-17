@@ -86,3 +86,4 @@ Der lokale Android-Build ist auf der Entwicklungsmaschine nicht möglich (zu wen
 - `docs/TESTBERICHT.md` – was tatsächlich geprüft wurde
 - `docs/CHANGELOG.md` – Versionshistorie
 - `docs/BUILD-APK-GITHUB.md` – APK über GitHub Actions bauen und herunterladen
+- `docs/IMPORT-EXCEL.md` – Standorte und Fotos per Excel und ZIP importieren

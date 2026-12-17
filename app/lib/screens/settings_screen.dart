@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../push_service.dart';
 import '../sheets.dart';
+import '../report.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -173,6 +174,17 @@ class SettingsScreen extends StatelessWidget {
           ]),
         ),
         const SizedBox(height: 16),
+        _SectionTitle(text: l.t('reportMissingPlace')),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.add_business_outlined),
+            title: Text(l.t('reportKindAdd')),
+            subtitle: Text(l.t('reportHint2')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showReportSheet(context, state),
+          ),
+        ),
+        const SizedBox(height: 16),
         _SectionTitle(text: l.t('about')),
         Card(
           child: Column(children: [
@@ -218,7 +230,7 @@ class SettingsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: Text(l.t('version')),
-              subtitle: Text('1.3.0 (4)'),
+              subtitle: Text('1.4.0 (5)'),
             ),
           ]),
         ),

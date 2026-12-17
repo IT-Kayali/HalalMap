@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../report.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../util.dart';
@@ -145,6 +146,35 @@ class _DetailScreenState extends State<DetailScreen> {
                     : null,
                 l: l,
               ),
+              if (loc.images.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                _Section(
+                  title: l.t('photos'),
+                  child: SizedBox(
+                    height: 96,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: loc.images.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (ctx, i) => ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(
+                          _resolveImage(state.serverUrl, loc.images[i]),
+                          width: 132,
+                          height: 96,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                            width: 132,
+                            height: 96,
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            child: Icon(Icons.broken_image_outlined, color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               _Section(
                 title: l.t('address'),
@@ -152,6 +182,19 @@ class _DetailScreenState extends State<DetailScreen> {
                   Text(loc.addressLine ?? loc.city),
                   const SizedBox(height: 4),
                   Text('${loc.city}, ${loc.country}', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                  if (loc.source != null && loc.source!.label.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Icon(Icons.verified_user_outlined, size: 15, color: theme.colorScheme.onSurfaceVariant),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '${l.t('source')}: ${loc.source!.label}',
+                          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                        ),
+                      ),
+                    ]),
+                  ],
                 ]),
               ),
               if (loc.hasOpeningHours) ...[
@@ -204,6 +247,8 @@ class _DetailScreenState extends State<DetailScreen> {
                       _DetailRow(label: l.t('certIssuer'), value: loc.halal.certificate!.issuer!),
                     if (loc.halal.certificate!.validUntil != null && loc.halal.certificate!.validUntil!.isNotEmpty)
                       _DetailRow(label: l.t('certValidUntil'), value: formatDate(loc.halal.certificate!.validUntil, state.languageCode)),
+                    if (loc.halal.certificate!.checkedBy != null && loc.halal.certificate!.checkedBy!.isNotEmpty)
+                      _DetailRow(label: l.t('certCheckedBy'), value: loc.halal.certificate!.checkedBy!),
                   ],
                   _DetailRow(
                     label: l.t('alcohol'),
@@ -237,7 +282,7 @@ class _DetailScreenState extends State<DetailScreen> {
               ],
               const SizedBox(height: 22),
               OutlinedButton.icon(
-                onPressed: () => _showReport(context, state, loc),
+                onPressed: () => showReportSheet(context, state, location: loc),
                 icon: const Icon(Icons.flag_outlined, size: 18),
                 label: Text(l.t('reportError')),
               ),
@@ -259,41 +304,15 @@ class _DetailScreenState extends State<DetailScreen> {
     return ranges.map((r) => '${r.openLabel} – ${r.closeLabel}${r.close > 1440 ? ' (+1)' : ''}').join(', ');
   }
 
-  void _showReport(BuildContext context, AppState state, AppLocation loc) {
-    final controller = TextEditingController();
-    final l = state.l;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l.t('reportError')),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(l.t('reportHint')),
-          const SizedBox(height: 12),
-          TextField(controller: controller, maxLines: 3, autofocus: true),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.t('cancel'))),
-          FilledButton(
-            onPressed: () async {
-              final text = controller.text.trim();
-              if (text.length < 5) return;
-              Navigator.pop(ctx);
-              try {
-                await state.report(loc.id, text);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.t('reportSent'))));
-                }
-              } catch (_) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.t('offlineBanner'))));
-                }
-              }
-            },
-            child: Text(l.t('send')),
-          ),
-        ],
-      ),
-    );
+  /// Bild-URL: relative Pfade kommen vom eigenen Server.
+  static String _resolveImage(String serverUrl, String url) {
+    if (url.startsWith('http')) return url;
+    if (url.startsWith('/') && serverUrl.trim().isNotEmpty) {
+      var base = serverUrl.trim();
+      if (base.endsWith('/')) base = base.substring(0, base.length - 1);
+      return '$base$url';
+    }
+    return url;
   }
 }
 

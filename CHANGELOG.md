@@ -1,3 +1,13 @@
+## 1.4.0 – 17.12.2026
+
+- Quelle je Standort: Feld für Herkunft (OpenStreetMap, Website, Telefonat, Besuch, Betreiber bestätigt, App-Meldung) und optionaler Quell-Link. Im Admin sichtbar und in der App unter der Adresse als "Quelle: …".
+- Meldungen aus der App sind jetzt Tickets mit Art: geschlossen, Änderung, neu eröffnet, fehlt noch. Im Admin mit Status (neu, in Arbeit, erledigt, abgelehnt), interner Notiz und Export. Aus einer Meldung "neu" oder "fehlt noch" lässt sich mit einem Klick ein Standort-Entwurf anlegen.
+- Zertifikate: Feld "Zertifikat geprüft von"; die App zeigt Prüfer und Gültigkeit beim Zertifikat.
+- Fotos: Anzeige in der Detailseite; Import als ZIP (Dateiname mit Standort-Nummer, Tabelle fotos.xlsx/fotos.csv oder Standortname), nicht zuordenbare Bilder werden nur gemeldet.
+- Admin: neue Seite "Geschäfte" mit allen Standorten, Quelle, Zertifikat, Fotoanzahl, offenen Meldungen und Filtern.
+- Excel statt nur CSV: Export als .xlsx (Standorte und Meldungen), Import als .xlsx mit Vorschau. Neue Spalten Quelle, Quelle_URL, Zertifikat_geprueft_von.
+- Server: Ticket-System (Tabelle tickets, alte Meldungen werden übernommen), öffentliche Schnittstelle POST /api/v1/tickets, XLSX- und ZIP-Verarbeitung ohne zusätzliche Abhängigkeiten.
+
 ## 1.3.0 – 13.12.2026
 
 - Server-Adresse ist in der App nicht mehr sichtbar und nicht wirksam. Nur ein Build mit --dart-define=DEV_SERVER_OVERRIDE=true blendet sie wieder ein; gespeicherte alte Adressen werden in normalen Builds ignoriert. Demo-Daten bleiben der Rückfall.

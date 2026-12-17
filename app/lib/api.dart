@@ -166,6 +166,33 @@ class ApiClient {
     ).timeout(const Duration(seconds: 10));
   }
 
+  /// Meldung aus der App als Ticket: geschlossen, Änderung, neu eröffnet oder hinzufügen.
+  Future<void> createTicket({
+    required String kind,
+    required String message,
+    int? locationId,
+    String? name,
+    String? address,
+    String? city,
+    String? contact,
+  }) async {
+    if (!hasServer) throw ApiException('kein Server konfiguriert');
+    final res = await _client.post(
+      _uri('/api/v1/tickets'),
+      headers: {'content-type': 'application/json'},
+      body: jsonEncode({
+        'kind': kind,
+        'message': message,
+        if (locationId != null) 'locationId': locationId,
+        if (name != null && name.isNotEmpty) 'name': name,
+        if (address != null && address.isNotEmpty) 'address': address,
+        if (city != null && city.isNotEmpty) 'city': city,
+        if (contact != null && contact.isNotEmpty) 'contact': contact,
+      }),
+    ).timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) throw ApiException('HTTP ${res.statusCode}');
+  }
+
   Future<void> reportError(int locationId, String message) async {
     if (!hasServer) throw ApiException('kein Server konfiguriert');
     final res = await _client.post(

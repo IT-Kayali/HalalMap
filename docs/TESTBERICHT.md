@@ -153,3 +153,21 @@ Nicht geprüft, weil kein Firebase-Projekt vorhanden ist:
 ## 8. Bewusst nicht enthalten (Stufe 2)
 
 In der App fehlt noch die Push-Anbindung (Geräteregistrierung, Radius- und Stadteinstellung, Öffnen des Standorts beim Klick). Server, Admin-Panel, Versand und Statistik sind fertig; ohne Firebase-Schlüssel wird bewusst nichts gesendet. Excel-Export gibt es nicht als .xlsx – die CSV öffnet Excel direkt, und der PDF-Export ist ein echter PDF-Bericht. Ein Test auf einem echten Android-Gerät war hier nicht möglich.
+
+# Testbericht – Funktionspaket (17.12.2026)
+
+Neu geprüft nach dem Ausbau vom 17.12. (Quellen, Tickets, Zertifikate, Fotos, Excel):
+
+| Testlauf | Ergebnis |
+| --- | --- |
+| `server/test/api.test.js` | 100 von 100 Prüfungen bestanden |
+| `server/test/stage2.test.js` | 93 von 93 Prüfungen bestanden |
+| `server/test/features.test.js` (neu) | 49 von 49 Prüfungen bestanden |
+| `app/test/widget_test.dart` | 19 von 19 Prüfungen bestanden |
+| `flutter analyze` | 0 Fehler, 0 Warnungen (nur Hinweise zu veralteten Flutter-APIs) |
+
+Der neue Server-Test deckt ab: Quelle und Zertifikatsprüfer in der öffentlichen Schnittstelle, alle vier Melde-Arten samt Ablehnung unvollständiger Meldungen, die alte `/reports`-Schnittstelle, Ticket-Liste mit Zählern, Statuswechsel und Notiz, Standort-Entwurf aus einer Meldung (und die Ablehnung eines zweiten Entwurfs), die Übersicht aller Geschäfte, Excel-Export (Datei wird mit einem echten XLSX-Leser wieder eingelesen), Excel-Import mit Vorschau, Aktualisierung statt Verdopplung, Quelle und Zertifikatsprüfer im Import sowie Foto-ZIP mit Tabelle und die Meldung nicht zuordenbarer Bilder.
+
+Die Excel-Dateien wurden zusätzlich mit einem unabhängigen Leser (openpyxl) geöffnet; Spalten, Umlaute und Zahlen kamen korrekt an. Umgekehrt liest der Import auch Dateien, die Excel/LibreOffice selbst erzeugt haben (getestet mit einer Datei aus openpyxl, zwei Blätter).
+
+**Nicht auf einem Gerät geprüft:** Die APK aus diesem Stand wurde gebaut, aber nicht auf einem Android-Gerät gestartet. Die Bildschirmprüfungen liefen im Web-Build im Browser.
