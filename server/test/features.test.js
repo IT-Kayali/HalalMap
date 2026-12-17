@@ -280,7 +280,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const photoTarget = (await api('/api/v1/admin/locations?q=Excel%20D%C3%B6ner&perPage=1', { cookie })).json.items[0];
   const nameForFile = 'excel-doener.jpg';
   const zip3 = createZip([
-    { name: 'fotos.csv', data: 'Datei;Standort\nexcel-doener.jpg;Excel Döner\n' },
+    { name: 'fotos.csv', data: 'Datei;Standort\nexcel-doener.jpg;Excel Döner\nkaputt.jpg;Excel Döner\n' },
     { name: nameForFile, data: PNG },
     { name: 'excel-baeckerei.bmp', data: BMP },
     { name: 'iphone-bild.heic', data: Buffer.from('heic-heic-heic-heic') },
@@ -314,6 +314,68 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   eq(appended.json.added, 1, 'Hinzufügen zählt ein weiteres Foto');
   const afterAppend = await api(`/api/v1/admin/locations/${photoTarget.id}`, { cookie });
   eq(afterAppend.json.location.images.length, 2, 'vorhandene Fotos bleiben beim Hinzufügen');
+
+  console.log('[14] Ersetzen-Modus: nichts geht verloren');
+  const safeLoc = (await api('/api/v1/admin/locations?q=Excel%20B%C3%A4ckerei&perPage=1', { cookie })).json.items[0];
+  const uploadDir = process.env.UPLOAD_DIR || '';
+  // Zwei vorhandene Fotos anlegen.
+  await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: createZip([{ name: 'baeckerei-1.jpg', data: PNG }]).toString('base64'), mode: 'append' } });
+  await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: createZip([{ name: 'baeckerei-2.jpg', data: PNG }]).toString('base64'), mode: 'append' } });
+  const before = (await api(`/api/v1/admin/locations/${safeLoc.id}`, { cookie })).json.location;
+  eq(before.images.length, 2, 'zwei Fotos vor dem Ersetzen');
+
+  // Vorschau: sagt, was ersetzt würde, und ändert nichts.
+  const previewZip = createZip([
+    { name: 'fotos.csv', data: `Datei;Standort\nneu-1.jpg;Excel Bäckerei\n` },
+    { name: 'neu-1.jpg', data: PNG },
+  ]);
+  const replacePreview = await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: previewZip.toString('base64'), mode: 'replace', dryRun: true } });
+  eq(replacePreview.json.preview.locationsAffected, 1, 'Vorschau nennt einen betroffenen Laden', preview.json.preview);
+  eq(replacePreview.json.preview.photosToReplace, 2, 'Vorschau nennt zwei zu ersetzende Fotos', replacePreview.json.preview);
+  const afterPreview = (await api(`/api/v1/admin/locations/${safeLoc.id}`, { cookie })).json.location;
+  eq(afterPreview.images.length, 2, 'Vorschau ändert nichts');
+
+  // Ein Bild gelingt, ein zweites desselben Ladens scheitert: Laden bleibt unangetastet.
+  const mixedZip = createZip([
+    { name: 'fotos.csv', data: 'Datei;Standort\ngut-1.jpg;Excel Bäckerei\nkaputt.heic;Excel Bäckerei\n' },
+    { name: 'gut-1.jpg', data: PNG },
+    { name: 'kaputt.heic', data: Buffer.from('heic-heic-heic-heic') },
+  ]);
+  const mixed = await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: mixedZip.toString('base64'), mode: 'replace' } });
+  eq(mixed.status, 200, 'gemischter Ersetzen-Import antwortet');
+  eq(mixed.json.replaced, 0, 'kein Laden ersetzt, wenn eine Datei scheitert', mixed.json);
+  const afterMixed = (await api(`/api/v1/admin/locations/${safeLoc.id}`, { cookie })).json.location;
+  eq(afterMixed.images.length, 2, 'alte Fotos bleiben erhalten');
+  ok((mixed.json.report || []).some(r => r.file === 'gut-1.jpg' && /andere Datei dieses Ladens/.test(r.reason || '')), 'Bericht nennt den Grund für das zurückgehaltene Bild', mixed.json.report);
+  ok((mixed.json.report || []).some(r => r.file === 'kaputt.heic' && /HEIC/.test(r.reason || '')), 'Bericht nennt den Formatfehler', mixed.json.report);
+
+  // Speicherfehler nach gültiger Zuordnung: Rollback, alte Fotos bleiben.
+  let storageChecked = false;
+  if (uploadDir) {
+    const fsmod = await import('node:fs');
+    const mode = fsmod.statSync(uploadDir).mode & 0o777;
+    fsmod.chmodSync(uploadDir, 0o555);
+    try {
+      const failZip = createZip([{ name: 'excel-baeckerei.jpg', data: PNG }]);
+      const failed = await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: failZip.toString('base64'), mode: 'replace' } });
+      eq(failed.status, 200, 'Import mit Schreibfehler antwortet');
+      eq(failed.json.replaced, 0, 'kein Laden ersetzt bei Schreibfehler', failed.json);
+      ok((failed.json.report || []).some(r => /Speichern fehlgeschlagen/.test(r.reason || '')), 'Bericht nennt den Speicherfehler', failed.json.report);
+      const afterFail = (await api(`/api/v1/admin/locations/${safeLoc.id}`, { cookie })).json.location;
+      eq(afterFail.images.length, 2, 'alte Fotos bleiben nach Schreibfehler erhalten');
+      storageChecked = true;
+    } finally {
+      fsmod.chmodSync(uploadDir, mode);
+    }
+  }
+  ok(storageChecked, 'Speicherfehler wurde geprüft');
+
+  // Jetzt sauber ersetzen.
+  const cleanZip = createZip([{ name: 'excel-baeckerei.jpg', data: PNG }]);
+  const clean = await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: cleanZip.toString('base64'), mode: 'replace' } });
+  eq(clean.json.replaced, 1, 'sauberer Ersetzen-Import ersetzt den Laden');
+  const afterClean = (await api(`/api/v1/admin/locations/${safeLoc.id}`, { cookie })).json.location;
+  eq(afterClean.images.length, 1, 'nach dem Ersetzen bleibt ein Foto');
 
   console.log(`\n=== Ergebnis: ${pass} Prüfungen bestanden, ${failures.length} fehlgeschlagen ===`);
   if (failures.length) { console.log(failures.map(f => ` - ${f}`).join('\n')); process.exitCode = 1; }

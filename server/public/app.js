@@ -806,7 +806,7 @@ const PHOTO_STATUS_LABEL = { added: 'hinzugefügt', replaced: 'ersetzt', skipped
 
 function openPhotoImportDialog(after) {
   const root = $('#modal-root');
-  root.innerHTML = `<div class="modal-backdrop"><div class="modal" style="max-width:720px">
+  root.innerHTML = `<div class="modal-backdrop"><div class="modal" style="max-width:760px">
     <h2>Fotos als ZIP</h2>
     <p class="muted small">ZIP mit Bildern. Formate: JPG, PNG, WEBP, GIF, BMP, je bis 4 MB. Andere Formate (HEIC, AVIF, TIFF, PDF, SVG) werden nicht übernommen und einzeln mit Grund gemeldet.</p>
     <p class="muted small">Zuordnung: Tabelle <code>fotos.xlsx</code> oder <code>fotos.csv</code> mit den Spalten <strong>Datei</strong> und <strong>Standort</strong> (Nummer oder Name oder Name|Stadt),
@@ -825,29 +825,62 @@ function openPhotoImportDialog(after) {
   </div></div>`;
   const close = () => { root.innerHTML = ''; };
   let base64 = '';
+  const resultBox = () => root.querySelector('#zip-result');
+  const mode = () => root.querySelector('#zip-mode').value;
+
+  const runPreview = async () => {
+    if (!base64) return;
+    resultBox().innerHTML = '<p class="muted">Vorschau wird berechnet …</p>';
+    try {
+      const res = await api('/api/v1/admin/photos/import', { method: 'POST', body: { dataBase64: base64, mode: mode(), dryRun: true } });
+      const skipped = (res.report || []).filter(r => r.status === 'skipped');
+      const blocked = (res.locations || []).filter(l => l.blocked);
+      const pv = res.preview;
+      const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+      resultBox().innerHTML = `
+        <p><strong>Vorschau:</strong> ${plural(pv.locationsAffected, 'Laden', 'Läden')} mit Bildern,
+          ${plural(pv.filesToAdd, 'neues Foto', 'neue Fotos')},
+          ${pv.photosToReplace ? `${plural(pv.photosToReplace, 'vorhandenes Foto', 'vorhandene Fotos')} würden ersetzt, ` : ''}
+          ${plural(pv.filesSkipped, 'Datei', 'Dateien')} nicht übernommen${pv.locationsBlocked ? `, ${plural(pv.locationsBlocked, 'Laden bleibt', 'Läden bleiben')} unverändert` : ''}.</p>
+        ${mode() === 'replace' && pv.photosToReplace > 0 ? `<p class="form-error small">Beim Import werden ${plural(pv.photosToReplace, 'vorhandenes Foto', 'vorhandene Fotos')} gelöscht. Ein Laden bleibt unverändert, wenn eine seiner Dateien nicht übernommen werden kann.</p>` : ''}
+        ${(res.locations || []).filter(l => l.filesToAdd > 0).length ? `<details open><summary class="small">Betroffene Läden</summary>
+          <ul class="small" style="max-height:160px;overflow:auto">${(res.locations || []).filter(l => l.filesToAdd > 0).map(l => `<li>${esc(l.name)}${l.city ? ', ' + esc(l.city) : ''}: ${l.filesToAdd} neu${l.photosToReplace ? `, ${l.photosToReplace} würden ersetzt` : ''}${l.blocked ? ' – wird nicht angefasst: ' + esc(l.blockedReason || '') : ''}</li>`).join('')}</ul></details>` : ''}
+        ${blocked.length ? `<p class="form-error small">${plural(blocked.length, 'Laden bleibt', 'Läden bleiben')} unverändert, weil eine Datei nicht übernommen werden kann.</p>` : ''}
+        ${skipped.length ? `<p><strong>Nicht übernommen:</strong></p>
+          <div class="table-wrap" style="max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:10px">
+            <table><thead><tr><th>Datei</th><th>Grund</th></tr></thead><tbody>
+              ${skipped.map(r => `<tr><td>${esc(r.file)}</td><td>${esc(r.reason || '')}</td></tr>`).join('')}
+            </tbody></table>
+          </div>` : ''}`;
+      root.querySelector('#zip-run').disabled = res.preview.filesToAdd === 0;
+    } catch (err) {
+      resultBox().innerHTML = `<p class="form-error">${esc(err.message)}</p>`;
+    }
+  };
+
   root.querySelector('#zip-cancel').addEventListener('click', close);
+  root.querySelector('#zip-mode').addEventListener('change', runPreview);
   root.querySelector('#zip-file').addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
     base64 = await new Promise(resolve => { const fr = new FileReader(); fr.onload = () => resolve(String(fr.result).replace(/^data:[^;]+;base64,/, '')); fr.readAsDataURL(file); });
-    root.querySelector('#zip-run').disabled = false;
-    root.querySelector('#zip-result').innerHTML = `<p>${esc(file.name)} ausgewählt (${Math.round(file.size / 1024)} KB).</p>`;
+    resultBox().innerHTML = `<p>${esc(file.name)} ausgewählt (${Math.round(file.size / 1024)} KB).</p>`;
+    await runPreview();
   });
   root.querySelector('#zip-run').addEventListener('click', async () => {
     try {
-      const res = await api('/api/v1/admin/photos/import', { method: 'POST', body: { dataBase64: base64, mode: root.querySelector('#zip-mode').value } });
-      const bad = (res.report || []).filter(r => r.status === 'skipped');
-      root.querySelector('#zip-result').innerHTML = `
-        <p><strong>${res.added}</strong> hinzugefügt, <strong>${res.replaced}</strong> ersetzt, <strong>${res.skipped}</strong> nicht übernommen.</p>
-        ${bad.length ? `<p><strong>Nicht übernommen:</strong></p>
-          <div class="table-wrap" style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px">
+      const res = await api('/api/v1/admin/photos/import', { method: 'POST', body: { dataBase64: base64, mode: mode() } });
+      const skipped = (res.report || []).filter(r => r.status === 'skipped');
+      resultBox().innerHTML = `
+        <p><strong>Import abgeschlossen:</strong> ${res.added} Fotos hinzugefügt, ${res.replaced} Läden ersetzt, ${res.skipped} Dateien nicht übernommen.</p>
+        ${skipped.length ? `<div class="table-wrap" style="max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:10px">
             <table><thead><tr><th>Datei</th><th>Grund</th></tr></thead><tbody>
-              ${bad.map(r => `<tr><td>${esc(r.file)}</td><td>${esc(r.reason || '')}</td></tr>`).join('')}
-            </tbody></table>
-          </div>` : ''}
+              ${skipped.map(r => `<tr><td>${esc(r.file)}</td><td>${esc(r.reason || '')}</td></tr>`).join('')}
+            </tbody></table></div>` : ''}
         ${(res.report || []).some(r => r.status === 'added' || r.status === 'replaced') ? `<details style="margin-top:10px"><summary class="small">Zugeordnete Dateien anzeigen</summary>
           <ul class="small" style="max-height:200px;overflow:auto">${(res.report || []).filter(r => r.status === 'added' || r.status === 'replaced').map(r => `<li>${esc(r.file)} → ${esc(r.locationName || '')}${r.city ? ', ' + esc(r.city) : ''} (${PHOTO_STATUS_LABEL[r.status] || r.status})</li>`).join('')}</ul></details>` : ''}`;
-      toast(`${res.added} hinzugefügt, ${res.replaced} ersetzt, ${res.skipped} nicht übernommen.`, res.skipped > 0);
+      root.querySelector('#zip-run').disabled = true;
+      toast(`${res.added} hinzugefügt, ${res.replaced} Läden ersetzt, ${res.skipped} nicht übernommen.`, res.skipped > 0);
       if (after) after();
     } catch (err) { toast(err.message, true); }
   });

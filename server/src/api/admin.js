@@ -1545,6 +1545,7 @@ export function registerAdminRoutes(db, { uploadDir }) {
     requireRole(ctx.user, 'editor');
     const body = ctx.body || {};
     const mode = body.mode === 'replace' ? 'replace' : 'append';
+    const dryRun = !!body.dryRun;
     const dataBase64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '');
     if (!dataBase64) throw new HttpError(400, 'no_file', 'Keine ZIP-Datei empfangen.');
     const buf = Buffer.from(dataBase64, 'base64');
@@ -1554,7 +1555,7 @@ export function registerAdminRoutes(db, { uploadDir }) {
     const files = entries.filter(e => !e.name.startsWith('__MACOSX/') && !e.name.endsWith('/'));
     if (!files.length) throw new HttpError(400, 'empty_zip', 'Die ZIP-Datei enthält keine Dateien.');
 
-    // Tabelle mit Zuordnung Datei -> Standort (freiwillig)
+    // Freiwillige Zuordnungstabelle Datei -> Standort
     const mappingEntry = files.find(e => /(^|\/)(fotos|photos)\.(xlsx|csv)$/i.test(e.name));
     const mapping = new Map();
     if (mappingEntry) {
@@ -1580,6 +1581,8 @@ export function registerAdminRoutes(db, { uploadDir }) {
     const norm = v => String(v || '').toLowerCase()
       .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
       .replace(/[^a-z0-9]+/g, '');
+    const allLocations = db.prepare('SELECT id, name, city FROM locations').all();
+    const byId = new Map(allLocations.map(l => [l.id, l]));
     const byName = new Map();
     const bySlug = new Map();
     const addTo = (map, key, loc) => {
@@ -1587,23 +1590,25 @@ export function registerAdminRoutes(db, { uploadDir }) {
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(loc);
     };
-    for (const l of db.prepare('SELECT id, name, city FROM locations').all()) {
+    for (const l of allLocations) {
       addTo(byName, norm(l.name), l);
       addTo(bySlug, `${norm(l.name)}|${norm(l.city)}`, l);
     }
-    const byId = new Map(db.prepare('SELECT id, name, city FROM locations').all().map(l => [l.id, l]));
 
     const report = [];
-    const result = { mode, added: 0, replaced: 0, skipped: 0, attached: 0, unmatched: [], errors: [], report };
-    const images = files.filter(e => IMAGE_EXT[imageExtOf(e.name)] || UNSUPPORTED_EXT[imageExtOf(e.name)]);
-    if (images.length > 400) throw new HttpError(400, 'too_many', 'Mehr als 400 Bilder auf einmal. Bitte in Teilen hochladen.');
-    const cleared = new Set();
-
-    const skip = (file, reason) => {
-      result.skipped += 1;
-      report.push({ file, status: 'skipped', reason });
-      result.unmatched.push(`${file}: ${reason}`);
+    const skipped = [];
+    const skip = (file, reason, extra) => {
+      skipped.push({ file, reason, ...extra });
+      report.push({ file, status: 'skipped', reason, ...extra });
     };
+
+    // ---------- Phase 1: alles prüfen, noch nichts schreiben oder löschen ----------
+    const buckets = new Map(); // locationId -> { loc, ok: [], failed: [] }
+    const imageFiles = files.filter(e => {
+      const ext = imageExtOf(e.name);
+      return IMAGE_EXT[ext] || UNSUPPORTED_EXT[ext];
+    });
+    if (imageFiles.length > 400) throw new HttpError(400, 'too_many', 'Mehr als 400 Bilder auf einmal. Bitte in Teilen hochladen.');
 
     for (const entry of files) {
       const base = path.basename(entry.name);
@@ -1616,22 +1621,8 @@ export function registerAdminRoutes(db, { uploadDir }) {
         skip(base, 'keine Bilddatei');
         continue;
       }
-      if (UNSUPPORTED_EXT[ext]) {
-        skip(base, `Format ${UNSUPPORTED_EXT[ext]} wird nicht unterstützt. Bitte als JPG, PNG, WEBP, GIF oder BMP speichern.`);
-        continue;
-      }
-      if (entry.data.length > MAX_IMAGE_BYTES) {
-        skip(base, `größer als ${Math.round(MAX_IMAGE_BYTES / 1024 / 1024)} MB`);
-        continue;
-      }
-      const detected = detectImageType(entry.data);
-      if (!detected) {
-        skip(base, 'Datei ist kein gültiges Bild (JPG, PNG, WEBP, GIF oder BMP erwartet)');
-        continue;
-      }
-      const finalExt = detected === 'jpg' ? 'jpg' : detected;
 
-      // Zuordnung: Tabelle, dann Standort-Nummer im Dateinamen, dann Name des Ladens.
+      // Zuordnung zuerst, damit ein Fehler beim Bild seinem Laden zugeordnet werden kann.
       const target = mapping.get(base.toLowerCase()) || mapping.get(entry.name.toLowerCase());
       let loc = null;
       let ambiguous = false;
@@ -1658,36 +1649,136 @@ export function registerAdminRoutes(db, { uploadDir }) {
         if (stemHits.length === 1) loc = stemHits[0];
         else if (stemHits.length > 1) ambiguous = true;
       }
+      const bucketFor = l => {
+        const b = buckets.get(l.id) || { loc: l, ok: [], failed: [] };
+        buckets.set(l.id, b);
+        return b;
+      };
+
+      // Unbekanntes Format: Grund nennen, auch wenn der Laden nicht erkannt wurde.
+      if (UNSUPPORTED_EXT[ext]) {
+        const reason = `Format ${UNSUPPORTED_EXT[ext]} wird nicht unterstützt. Bitte als JPG, PNG, WEBP, GIF oder BMP speichern.`;
+        if (loc) bucketFor(loc).failed.push({ file: base, reason });
+        skip(base, reason, loc ? { locationId: loc.id, locationName: loc.name, city: loc.city } : undefined);
+        continue;
+      }
       if (!loc) {
         skip(base, ambiguous ? 'mehrere Standorte heißen so, bitte Standort-Nummer im Dateinamen oder Tabelle verwenden' : 'kein Standort mit diesem Namen gefunden');
         continue;
       }
 
-      let action = 'added';
-      if (mode === 'replace' && !cleared.has(loc.id)) {
-        for (const img of db.prepare('SELECT id, url FROM location_images WHERE location_id = ?').all(loc.id)) {
-          db.prepare('DELETE FROM location_images WHERE id = ?').run(img.id);
-          try { fs.unlinkSync(path.join(uploadDir, path.basename(img.url))); } catch { /* Datei war schon weg */ }
-        }
-        cleared.add(loc.id);
-        action = 'replaced';
-      }
-      const safe = `${loc.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${finalExt}`;
-      fs.mkdirSync(uploadDir, { recursive: true });
-      fs.writeFileSync(path.join(uploadDir, safe), entry.data);
-      const maxSort = db.prepare('SELECT COALESCE(MAX(sort),0) AS m FROM location_images WHERE location_id = ?').get(loc.id).m;
-      db.prepare('INSERT INTO location_images (location_id, url, sort, caption) VALUES (?,?,?,?)')
-        .run(loc.id, `/uploads/${safe}`, maxSort + 1, base);
-      if (action === 'replaced') result.replaced += 1; else result.added += 1;
-      result.attached += 1;
-      const renamed = (ext === 'jpeg' ? 'jpg' : ext) !== finalExt;
-      report.push({ file: base, status: action, locationId: loc.id, locationName: loc.name, city: loc.city, ...(renamed ? { note: `Inhalt ist ${finalExt.toUpperCase()}, als ${finalExt} gespeichert` } : {}) });
+      const bucket = bucketFor(loc);
+      const fail = reason => {
+        bucket.failed.push({ file: base, reason });
+        skip(base, reason, { locationId: loc.id, locationName: loc.name, city: loc.city });
+      };
+      if (entry.data.length > MAX_IMAGE_BYTES) { fail(`größer als ${Math.round(MAX_IMAGE_BYTES / 1024 / 1024)} MB`); continue; }
+      const detected = detectImageType(entry.data);
+      if (!detected) { fail('Datei ist kein gültiges Bild (JPG, PNG, WEBP, GIF oder BMP erwartet)'); continue; }
+      bucket.ok.push({ name: base, data: entry.data, ext: detected === 'jpg' ? 'jpg' : detected, sourceExt: ext });
     }
 
-    if (!body.dryRun) {
-      audit(db, ctx.user, 'import', 'photos', null,
-        `Foto-Import (${mode === 'replace' ? 'ersetzen' : 'hinzufügen'}): ${result.added} hinzugefügt, ${result.replaced} ersetzt, ${result.skipped} übersprungen`);
+    // ---------- Plan je Standort ----------
+    const planned = [];
+    for (const bucket of buckets.values()) {
+      const existing = db.prepare('SELECT id, url FROM location_images WHERE location_id = ? ORDER BY sort, id').all(bucket.loc.id);
+      const blocked = mode === 'replace' && bucket.failed.length > 0;
+      planned.push({
+        loc: bucket.loc,
+        ok: bucket.ok,
+        failed: bucket.failed,
+        existing,
+        blocked,
+        action: blocked ? 'blocked' : (mode === 'replace' ? 'replace' : 'add'),
+      });
     }
+    const withFiles = planned.filter(p => p.ok.length > 0);
+    const writable = withFiles.filter(p => !p.blocked);
+    const preview = {
+      locationsAffected: withFiles.length,
+      locationsBlocked: withFiles.length - writable.length,
+      filesToAdd: writable.reduce((sum, p) => sum + p.ok.length, 0),
+      filesBlocked: withFiles.filter(p => p.blocked).reduce((sum, p) => sum + p.ok.length, 0),
+      photosToReplace: mode === 'replace' ? writable.reduce((sum, p) => sum + p.existing.length, 0) : 0,
+      filesSkipped: skipped.length,
+    };
+    const locationSummary = planned.map(p => ({
+      id: p.loc.id,
+      name: p.loc.name,
+      city: p.loc.city,
+      filesToAdd: p.ok.length,
+      photosToReplace: mode === 'replace' ? p.existing.length : 0,
+      blocked: p.blocked,
+      blockedReason: p.blocked ? `${p.failed.length} Datei(en) dieses Ladens konnten nicht übernommen werden` : null,
+    }));
+
+    if (dryRun) {
+      return { dryRun: true, mode, preview, locations: locationSummary, report, unmatched: skipped.map(s => `${s.file}: ${s.reason}`), added: 0, replaced: 0, skipped: skipped.length, attached: 0, errors: [] };
+    }
+
+    // ---------- Phase 2: schreiben, erst danach alte Fotos entfernen ----------
+    const result = { mode, added: 0, replaced: 0, skipped: skipped.length, attached: 0, preview, locations: locationSummary, report, unmatched: skipped.map(s => `${s.file}: ${s.reason}`), errors: [] };
+    for (const plan of planned) {
+      if (plan.ok.length === 0) continue;
+      if (plan.blocked) {
+        for (const f of plan.ok) {
+          const reason = `nicht übernommen, weil eine andere Datei dieses Ladens fehlgeschlagen ist (${plan.failed[0].file}: ${plan.failed[0].reason})`;
+          skipped.push({ file: f.name, reason, locationId: plan.loc.id, locationName: plan.loc.name });
+          result.report.push({ file: f.name, status: 'skipped', reason, locationId: plan.loc.id, locationName: plan.loc.name });
+        }
+        result.skipped += plan.ok.length;
+        continue;
+      }
+      const written = [];
+      const insertedIds = [];
+      try {
+        fs.mkdirSync(uploadDir, { recursive: true });
+        for (const f of plan.ok) {
+          const safe = `${plan.loc.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${f.ext}`;
+          const full = path.join(uploadDir, safe);
+          fs.writeFileSync(full, f.data);
+          written.push({ path: full, url: `/uploads/${safe}` });
+        }
+        let maxSort = db.prepare('SELECT COALESCE(MAX(sort),0) AS m FROM location_images WHERE location_id = ?').get(plan.loc.id).m;
+        for (let i = 0; i < plan.ok.length; i++) {
+          const info = db.prepare('INSERT INTO location_images (location_id, url, sort, caption) VALUES (?,?,?,?)')
+            .run(plan.loc.id, written[i].url, ++maxSort, plan.ok[i].name);
+          insertedIds.push(Number(info.lastInsertRowid));
+        }
+        // Erst jetzt, nachdem alle neuen Fotos gespeichert und verknüpft sind, die alten entfernen.
+        if (plan.action === 'replace') {
+          for (const old of plan.existing) {
+            db.prepare('DELETE FROM location_images WHERE id = ?').run(old.id);
+            try { fs.unlinkSync(path.join(uploadDir, path.basename(old.url))); } catch { /* Datei war schon weg */ }
+          }
+          result.replaced += 1;
+        }
+        result.added += plan.ok.length;
+        result.attached += plan.ok.length;
+        for (const f of plan.ok) {
+          const renamed = f.sourceExt !== f.ext;
+          result.report.push({ file: f.name, status: plan.action === 'replace' ? 'replaced' : 'added', locationId: plan.loc.id, locationName: plan.loc.name, city: plan.loc.city, ...(renamed ? { note: `Inhalt ist ${f.ext.toUpperCase()}, als ${f.ext} gespeichert` } : {}) });
+        }
+      } catch (err) {
+        // Rollback: neue Dateien und Zeilen entfernen, alte Fotos bleiben unangetastet.
+        for (const id of insertedIds) {
+          try { db.prepare('DELETE FROM location_images WHERE id = ?').run(id); } catch { /* egal */ }
+        }
+        for (const w of written) {
+          try { fs.unlinkSync(w.path); } catch { /* egal */ }
+        }
+        const reason = `Speichern fehlgeschlagen: ${err.message}. Die bisherigen Fotos dieses Ladens bleiben erhalten.`;
+        for (const f of plan.ok) {
+          skipped.push({ file: f.name, reason, locationId: plan.loc.id, locationName: plan.loc.name });
+          result.report.push({ file: f.name, status: 'skipped', reason, locationId: plan.loc.id, locationName: plan.loc.name });
+        }
+        result.skipped += plan.ok.length;
+        result.errors.push(`${plan.loc.name}: ${err.message}`);
+      }
+    }
+
+    audit(db, ctx.user, 'import', 'photos', null,
+      `Foto-Import (${mode === 'replace' ? 'ersetzen' : 'hinzufügen'}): ${result.added} hinzugefügt, ${result.replaced} Läden ersetzt, ${result.skipped} übersprungen`);
     return result;
   });
 

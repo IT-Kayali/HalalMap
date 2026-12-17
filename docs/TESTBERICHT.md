@@ -162,7 +162,7 @@ Neu geprüft nach dem Ausbau vom 17.12. (Quellen, Tickets, Zertifikate, Fotos, E
 | --- | --- |
 | `server/test/api.test.js` | 100 von 100 Prüfungen bestanden |
 | `server/test/stage2.test.js` | 93 von 93 Prüfungen bestanden |
-| `server/test/features.test.js` (neu) | 112 von 112 Prüfungen bestanden |
+| `server/test/features.test.js` (neu) | 128 von 128 Prüfungen bestanden |
 | `app/test/widget_test.dart` | 23 von 23 Prüfungen bestanden |
 | `flutter analyze` | 0 Fehler, 0 Warnungen (nur Hinweise zu veralteten Flutter-APIs) |
 
@@ -183,3 +183,7 @@ Die Seite "Geschäfte" zeigt je Standort die Schnellansichten (gesamt und letzte
 ## Nachtrag 17.12.: Fotos und Farben
 
 Foto-Import geprüft mit: Datei über die Tabelle zugeordnet, Datei über den Namen des Ladens, BMP übernommen, HEIC mit Formatgrund abgelehnt, Textdatei als "keine Bilddatei" gemeldet, eine Datei mit Bild-Endung aber falschem Inhalt abgelehnt, Modus "ersetzen" löscht die alten Fotos des Ladens und lässt genau eines übrig, Modus "hinzufügen" lässt sie stehen, mehrdeutiger Name wird keinem Laden zugeordnet. Farben: ungültige Farbe wird mit Feldfehler abgelehnt, gültige Farbe erscheint in der App-Konfiguration, Admin-Farbe wird gespeichert. In der App: Textfarbe passt sich an, Kontrast über 4,4:1 hell und dunkel, Standard-Grün ohne Angabe, ungültiger Wert fällt auf das Standard-Grün zurück.
+
+## Nachtrag 17.12.: Ersetzen-Modus beim Foto-Import
+
+Geprüft mit erfundenen Daten: Vorschau meldet einen betroffenen Laden und zwei zu ersetzende Fotos und ändert nichts; ein gültiges Bild und eine HEIC-Datei für denselben Laden führen dazu, dass der Laden gar nicht angefasst wird (alte Fotos bleiben, Bericht nennt beide Gründe); ein Schreibfehler nach gültiger Zuordnung (Upload-Ordner kurz schreibgeschützt) rollt zurück, der Bericht nennt "Speichern fehlgeschlagen", die alten Fotos bleiben; danach ersetzt ein sauberer Import die Fotos wie erwartet. Vor dieser Änderung hätte der Ersetzen-Modus die alten Fotos bereits gelöscht, bevor die neuen geschrieben waren – das war ein echter Datenverlust-Pfad, jetzt behoben.

@@ -49,7 +49,9 @@ Der Import legt nichts in der App an: neue Zeilen sind zunächst „Prüfung aus
 
 - Bilder als JPG, PNG, WEBP, GIF oder BMP, je bis 4 MB. Das echte Format wird an den ersten Bytes erkannt: eine falsch benannte Datei wird richtig gespeichert, eine Datei, die kein Bild ist, wird abgelehnt.
 - HEIC, AVIF, TIFF, PDF und SVG werden nicht übernommen und einzeln mit Grund gemeldet (iPhone-Fotos vorher als JPG exportieren).
-- Zwei Modi: **Hinzufügen** (vorhandene Fotos bleiben) und **Ersetzen** (vorhandene Fotos der zugeordneten Läden werden vorher gelöscht).
+- Zwei Modi: **Hinzufügen** (vorhandene Fotos bleiben) und **Ersetzen** (vorhandene Fotos der zugeordneten Läden werden gelöscht).
+- Vor dem Import zeigt das Panel eine **Vorschau**: wie viele Läden betroffen sind, wie viele neue Fotos dazukommen und wie viele vorhandene Fotos ersetzt würden. Erst danach startet der Import.
+- Sicherheit beim Ersetzen: Ein Laden wird nur angefasst, wenn **alle** seine Dateien gültig sind. Scheitert eine Datei (Format, Größe, Inhalt), bleibt der Laden samt alten Fotos unverändert und der Grund steht im Bericht. Neue Fotos werden zuerst gespeichert und verknüpft, erst danach werden die alten gelöscht; schlägt das Speichern fehl, wird zurückgerollt und die alten Fotos bleiben stehen.
 - Zuordnung in dieser Reihenfolge:
   1. Tabelle `fotos.xlsx` oder `fotos.csv` im ZIP mit den Spalten **Datei** und **Standort** (Standort-Nummer, oder `Name|Stadt`, oder Name).
   2. Dateiname beginnt mit der Standort-Nummer: `12-foto.jpg`.

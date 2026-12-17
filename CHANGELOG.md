@@ -1,3 +1,10 @@
+## 1.5.1 – 17.12.2026 (nur Server und Admin-Panel, App bleibt 1.5.0)
+
+- Ersetzen-Modus beim Foto-Import abgesichert: Ein Laden wird nur ersetzt, wenn alle seine Dateien gültig sind. Scheitert eine Datei, bleibt der Laden samt alten Fotos unverändert, und der Bericht nennt den Grund.
+- Neue Fotos werden zuerst gespeichert und verknüpft, erst danach werden die alten gelöscht. Bei einem Schreibfehler wird zurückgerollt; die alten Fotos bleiben erhalten.
+- Vorschau vor dem Import: Zahl der betroffenen Läden, der neuen Fotos und der zu ersetzenden Fotos, dazu die Liste der Läden und der nicht übernommenen Dateien.
+- Tests: ein Bild gelingt und ein zweites desselben Ladens scheitert; Schreibfehler nach gültiger Zuordnung; Vorschau ändert nichts; sauberes Ersetzen.
+
 ## 1.5.0 – 17.12.2026
 
 - Fotos im Sammelimport: Dateiname = Name des Ladens wird automatisch zugeordnet, dazu weiterhin Standort-Nummer im Dateinamen oder Tabelle fotos.xlsx/csv. Zwei Modi: "hinzufügen" (vorhandene Fotos bleiben) und "ersetzen" (vorhandene Fotos des Ladens werden vorher gelöscht).
