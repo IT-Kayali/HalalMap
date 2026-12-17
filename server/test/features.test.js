@@ -245,6 +245,23 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const photoAafter = await api(`/api/v1/admin/locations/${photoA.json.location.id}`, { cookie });
   eq(photoAafter.json.location.images.length, 0, 'keine der beiden Filialen bekam das Bild');
 
+  console.log('[11] Schnellansichten je Standort');
+  const firstLoc = (await api('/api/v1/locations?limit=1')).json.locations[0];
+  for (const session of ['testsession-aaa1', 'testsession-bbb2', 'testsession-ccc3']) {
+    await api('/api/v1/events', { method: 'POST', body: { sessionId: session, events: [{ type: 'pin_click', locationId: firstLoc.id }] } });
+  }
+  const overview2 = await api('/api/v1/admin/overview', { cookie });
+  const shopRow = overview2.json.locations.find(l => l.id === firstLoc.id);
+  ok(shopRow && shopRow.preview_total >= 3, 'Übersicht zählt Schnellansichten je Standort', shopRow && shopRow.preview_total);
+  ok(shopRow && shopRow.preview_30d >= 3, 'Übersicht nennt die Schnellansichten der letzten 30 Tage', shopRow && shopRow.preview_30d);
+  ok(overview2.json.summary.previews30d >= 3, 'Übersicht fasst die Schnellansichten zusammen', overview2.json.summary.previews30d);
+  const publicDetail = await api(`/api/v1/locations/${firstLoc.id}`);
+  ok(!JSON.stringify(publicDetail.json).toLowerCase().includes('preview'), 'öffentliche Schnittstelle enthält keine Schnellansicht-Zahl');
+  const stats = await api('/api/v1/admin/stats/locations', { cookie });
+  ok(stats.status === 200 && Array.isArray(stats.json.locations), 'Statistik liefert die Standortzahlen weiter');
+  const statsRow = (stats.json.locations || []).find(l => l.id === firstLoc.id);
+  ok(statsRow && statsRow.pin_click >= 3, 'Statistik zählt dieselben Schnellansichten', statsRow && statsRow.pin_click);
+
   console.log(`\n=== Ergebnis: ${pass} Prüfungen bestanden, ${failures.length} fehlgeschlagen ===`);
   if (failures.length) { console.log(failures.map(f => ` - ${f}`).join('\n')); process.exitCode = 1; }
 })();

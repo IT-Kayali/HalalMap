@@ -162,7 +162,7 @@ Neu geprüft nach dem Ausbau vom 17.12. (Quellen, Tickets, Zertifikate, Fotos, E
 | --- | --- |
 | `server/test/api.test.js` | 100 von 100 Prüfungen bestanden |
 | `server/test/stage2.test.js` | 93 von 93 Prüfungen bestanden |
-| `server/test/features.test.js` (neu) | 87 von 87 Prüfungen bestanden |
+| `server/test/features.test.js` (neu) | 93 von 93 Prüfungen bestanden |
 | `app/test/widget_test.dart` | 19 von 19 Prüfungen bestanden |
 | `flutter analyze` | 0 Fehler, 0 Warnungen (nur Hinweise zu veralteten Flutter-APIs) |
 
@@ -175,3 +175,7 @@ Die Excel-Dateien wurden zusätzlich mit einem unabhängigen Leser (openpyxl) ge
 ## Nachtrag 17.12.: Zuordnung beim Massenimport
 
 Der Import ordnet Zeilen nicht mehr über den Namen allein zu. Geprüft mit erfundenen Testdaten: zwei Filialen gleichen Namens in einer Stadt (Teststraße 1 und 2), Import einer Zeile mit Straße 2 ändert nur diese Filiale; eine dritte, unbekannte Straße wird als Konflikt gemeldet und schreibt nichts; eine Zeile ohne Adresse bei zwei gleichnamigen Filialen ist ein Konflikt mit beiden Standort-IDs; eine Zeile mit Standort-ID ändert genau diesen Standort, auch bei geändertem Namen; eine unbekannte ID ist ein Konflikt; der eigene Excel-Export lässt sich ohne Konflikt und ohne Duplikate wieder einlesen; ein Foto mit mehrdeutigem Namen wird keinem der beiden Standorte angehängt. Keine echten Daten verwendet.
+
+## Nachtrag 17.12.: Schnellansichten in der Übersicht
+
+Die Seite "Geschäfte" zeigt je Standort die Schnellansichten (gesamt und letzte 30 Tage). Geprüft: drei Ereignisse mit drei verschiedenen Sitzungskennungen ergeben in der Übersicht und in der Statistik dieselbe Zahl 3; die öffentliche Standort-Schnittstelle enthält kein Feld dafür. Im Browser gegengeprüft (Übersicht 6, Statistik 3).

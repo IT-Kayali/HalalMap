@@ -6,6 +6,7 @@
 - Aktualisierung über die Standort-ID braucht keine Koordinaten mehr; gespeicherte Koordinaten bleiben dann stehen.
 - Foto-ZIP: mehrdeutige Dateinamen werden gemeldet statt einem der Standorte zugeordnet.
 - Tests: zwei Filialen gleichen Namens in einer Stadt, Adressabweichung, unbekannte ID, Wiederimport des eigenen Exports.
+- Admin-Seite "Geschäfte": neue Spalte "Schnellansicht" (gesamt und letzte 30 Tage) je Standort, gleiche Definition wie in der Statistik (Öffnen der Kurzansicht über den Pin, nur mit Einwilligung gezählt, nicht öffentlich). Statistik-Kachel von "Pin-Klicks" in "Schnellansichten" umbenannt.
 
 ## 1.4.0 – 17.12.2026
 

@@ -632,10 +632,13 @@ async function renderShops() {
       </div>
       <div class="table-wrap" style="border:0">
         <table>
-          <thead><tr><th>Geschäft</th><th>Stadt</th><th>Kategorie</th><th>Prüfstatus</th><th>Quelle</th><th>Zertifikat</th><th>Fotos</th><th>Meldungen</th><th>Letzte Prüfung</th><th></th></tr></thead>
+          <thead><tr><th>Geschäft</th><th>Stadt</th><th>Kategorie</th><th>Prüfstatus</th><th>Quelle</th><th>Zertifikat</th><th>Fotos</th><th>Meldungen</th><th title="Öffnen der Kurzansicht über den Pin, nur mit Einwilligung gezählt">Schnellansicht</th><th>Letzte Prüfung</th><th></th></tr></thead>
           <tbody id="shops-body"></tbody>
         </table>
       </div>
+      <p class="muted small" style="padding:0 16px 14px">Schnellansicht: wie oft die Kurzansicht eines Standorts geöffnet wurde (Tippen auf den Pin auf der Karte).
+        Sie wird an einer Stelle in der App gezählt, nur wenn die Nutzer den Nutzungszahlen zugestimmt haben, und ist nicht öffentlich.
+        Dieselbe Zahl steht in der Statistik, dort für den gewählten Zeitraum.</p>
     </div>`;
 
   const body = $('#shops-body');
@@ -660,9 +663,10 @@ async function renderShops() {
       <td>${r.cert_name ? `${esc(r.cert_name)}<div class="muted small">${r.cert_valid_until ? 'bis ' + esc(r.cert_valid_until) : 'ohne Datum'}${r.cert_checked_by ? ' · geprüft von ' + esc(r.cert_checked_by) : ''}</div>` : '<span class="muted">–</span>'}</td>
       <td class="mono">${r.photo_count}</td>
       <td>${r.open_tickets > 0 ? `<a href="#/reports">${r.open_tickets} offen</a>` : '<span class="muted">0</span>'}</td>
+      <td class="mono">${r.preview_total || 0}${r.preview_30d ? `<div class="muted small">30 T.: ${r.preview_30d}</div>` : ''}</td>
       <td class="mono">${fmtDate(r.last_check_at)}</td>
       <td class="actions"><a class="btn btn-sm" href="#/locations/${r.id}">Bearbeiten</a></td>
-    </tr>`).join('') || '<tr><td colspan="10" class="muted" style="padding:24px">Keine Geschäfte gefunden.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="11" class="muted" style="padding:24px">Keine Geschäfte gefunden.</td></tr>';
   };
   ['#shops-q', '#shops-status', '#shops-source'].forEach(sel => $(sel).addEventListener('input', paint));
   paint();
@@ -1411,7 +1415,7 @@ async function renderStats(params) {
 
     <h2 style="margin-top:10px">Restaurants und Standorte</h2>
     <div class="grid grid-4">
-      <div class="stat"><div class="label">Pin-Klicks</div><div class="value">${locs.totals.pin_click}</div></div>
+      <div class="stat"><div class="label">Schnellansichten</div><div class="value">${locs.totals.pin_click}</div><div class="hint">Kurzansicht über den Pin geöffnet, nur mit Einwilligung</div></div>
       <div class="stat"><div class="label">Detailaufrufe</div><div class="value">${locs.totals.detail_view}</div></div>
       <div class="stat"><div class="label">Routen-Klicks</div><div class="value">${locs.totals.route_click}</div></div>
       <div class="stat"><div class="label">Telefon / Website</div><div class="value">${locs.totals.phone_click} / ${locs.totals.website_click}</div><div class="hint">${locs.totals.favorite_add} Favoriten gespeichert</div></div>

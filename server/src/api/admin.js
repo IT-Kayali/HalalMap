@@ -1364,13 +1364,18 @@ export function registerAdminRoutes(db, { uploadDir }) {
   // ---------- Übersicht aller Geschäfte ----------
   route('GET', '/api/v1/admin/overview', (ctx) => {
     requireRole(ctx.user, 'viewer');
+    // Schnellansichten: zählt nur, was die App mit Einwilligung der Nutzer sendet
+    // (eine Stelle in der App: Öffnen der Kurzansicht über den Pin). Nicht öffentlich.
+    const cutoff30 = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
     const rows = db.prepare(`SELECT l.id, l.name, l.city, l.street, l.status, l.published, l.source, l.source_url,
         l.cert_name, l.cert_issuer, l.cert_valid_until, l.cert_checked_by, l.logo_url, l.last_check_at, l.next_check_at,
         l.updated_at, l.is_demo, c.name_de AS category_name, c.key AS category_key,
         (SELECT COUNT(*) FROM location_images i WHERE i.location_id = l.id) AS photo_count,
-        (SELECT COUNT(*) FROM tickets t WHERE t.location_id = l.id AND t.status IN ('new','in_progress')) AS open_tickets
+        (SELECT COUNT(*) FROM tickets t WHERE t.location_id = l.id AND t.status IN ('new','in_progress')) AS open_tickets,
+        (SELECT COUNT(*) FROM location_events e WHERE e.location_id = l.id AND e.kind = 'pin_click') AS preview_total,
+        (SELECT COUNT(*) FROM location_events e WHERE e.location_id = l.id AND e.kind = 'pin_click' AND e.occurred_at >= ?) AS preview_30d
       FROM locations l JOIN categories c ON c.id = l.category_id
-      ORDER BY l.name COLLATE NOCASE`).all();
+      ORDER BY l.name COLLATE NOCASE`).all(cutoff30);
     const summary = {
       total: rows.length,
       published: rows.filter(r => r.published).length,
@@ -1381,6 +1386,8 @@ export function registerAdminRoutes(db, { uploadDir }) {
       withCertificate: rows.filter(r => r.cert_name).length,
       withSource: rows.filter(r => r.source).length,
       openTickets: db.prepare("SELECT COUNT(*) AS c FROM tickets WHERE status IN ('new','in_progress')").get().c,
+      previews30d: db.prepare("SELECT COUNT(*) AS c FROM location_events WHERE kind = 'pin_click' AND occurred_at >= ?").get(cutoff30).c,
+      previewsTotal: db.prepare("SELECT COUNT(*) AS c FROM location_events WHERE kind = 'pin_click'").get().c,
       unlinkedTickets: db.prepare("SELECT COUNT(*) AS c FROM tickets WHERE location_id IS NULL AND status IN ('new','in_progress')").get().c,
     };
     return { summary, locations: rows.map(r => ({ ...r, published: !!r.published, is_demo: !!r.is_demo })) };
