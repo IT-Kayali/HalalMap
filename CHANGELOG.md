@@ -1,3 +1,12 @@
+## 1.4.1 – 17.12.2026 (nur Server und Admin-Panel, App bleibt 1.4.0)
+
+- Excel- und CSV-Import ordnet Zeilen jetzt eindeutig zu: zuerst über die Standort-ID (Spalte "Nr"), dann über Straße + Hausnummer und Stadt oder PLZ, zuletzt über Name + Stadt und nur ohne Adressabweichung. Mehrdeutige Treffer und abweichende Adressen werden als Konflikt mit Zeile und Grund in der Vorschau gemeldet und nicht geschrieben.
+- Grund: Zwei Filialen einer Kette können in derselben Stadt denselben Namen haben; eine Zuordnung nur über den Namen hätte Zeiten, Fotos, Zertifikate oder Meldungen an den falschen Standort gehängt.
+- CSV-Export enthält jetzt ebenfalls die Spalte Nr; Zertifikat_Nr wird mit exportiert und importiert.
+- Aktualisierung über die Standort-ID braucht keine Koordinaten mehr; gespeicherte Koordinaten bleiben dann stehen.
+- Foto-ZIP: mehrdeutige Dateinamen werden gemeldet statt einem der Standorte zugeordnet.
+- Tests: zwei Filialen gleichen Namens in einer Stadt, Adressabweichung, unbekannte ID, Wiederimport des eigenen Exports.
+
 ## 1.4.0 – 17.12.2026
 
 - Quelle je Standort: Feld für Herkunft (OpenStreetMap, Website, Telefonat, Besuch, Betreiber bestätigt, App-Meldung) und optionaler Quell-Link. Im Admin sichtbar und in der App unter der Adresse als "Quelle: …".

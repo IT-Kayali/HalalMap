@@ -162,7 +162,7 @@ Neu geprüft nach dem Ausbau vom 17.12. (Quellen, Tickets, Zertifikate, Fotos, E
 | --- | --- |
 | `server/test/api.test.js` | 100 von 100 Prüfungen bestanden |
 | `server/test/stage2.test.js` | 93 von 93 Prüfungen bestanden |
-| `server/test/features.test.js` (neu) | 49 von 49 Prüfungen bestanden |
+| `server/test/features.test.js` (neu) | 87 von 87 Prüfungen bestanden |
 | `app/test/widget_test.dart` | 19 von 19 Prüfungen bestanden |
 | `flutter analyze` | 0 Fehler, 0 Warnungen (nur Hinweise zu veralteten Flutter-APIs) |
 
@@ -171,3 +171,7 @@ Der neue Server-Test deckt ab: Quelle und Zertifikatsprüfer in der öffentliche
 Die Excel-Dateien wurden zusätzlich mit einem unabhängigen Leser (openpyxl) geöffnet; Spalten, Umlaute und Zahlen kamen korrekt an. Umgekehrt liest der Import auch Dateien, die Excel/LibreOffice selbst erzeugt haben (getestet mit einer Datei aus openpyxl, zwei Blätter).
 
 **Nicht auf einem Gerät geprüft:** Die APK aus diesem Stand wurde gebaut, aber nicht auf einem Android-Gerät gestartet. Die Bildschirmprüfungen liefen im Web-Build im Browser.
+
+## Nachtrag 17.12.: Zuordnung beim Massenimport
+
+Der Import ordnet Zeilen nicht mehr über den Namen allein zu. Geprüft mit erfundenen Testdaten: zwei Filialen gleichen Namens in einer Stadt (Teststraße 1 und 2), Import einer Zeile mit Straße 2 ändert nur diese Filiale; eine dritte, unbekannte Straße wird als Konflikt gemeldet und schreibt nichts; eine Zeile ohne Adresse bei zwei gleichnamigen Filialen ist ein Konflikt mit beiden Standort-IDs; eine Zeile mit Standort-ID ändert genau diesen Standort, auch bei geändertem Namen; eine unbekannte ID ist ein Konflikt; der eigene Excel-Export lässt sich ohne Konflikt und ohne Duplikate wieder einlesen; ein Foto mit mehrdeutigem Namen wird keinem der beiden Standorte angehängt. Keine echten Daten verwendet.

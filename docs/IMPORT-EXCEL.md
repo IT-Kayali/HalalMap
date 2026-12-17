@@ -23,7 +23,25 @@ Im Admin-Panel unter **Geschäfte** (oder **Standorte**) stehen vier Knöpfe: Ex
 | Oeffnungszeiten | `1:11:00-22:00,2:11:00-22:00,…` (0 = Sonntag) |
 | Interne_Notizen | nur im Admin sichtbar |
 
-Vor dem Import zeigt das Panel eine Vorschau: wie viele Zeilen neu, geändert oder übersprungen werden, mit Zeilennummer und Grund. Gleicher Name und gleiche Stadt aktualisieren eine vorhandene Zeile; leere Zellen überschreiben keine vorhandenen Werte.
+Vor dem Import zeigt das Panel eine Vorschau: wie viele Zeilen neu, geändert, übersprungen oder Konflikt sind, jeweils mit Zeilennummer und Grund. Leere Zellen überschreiben keine vorhandenen Werte.
+
+## Zuordnung: welche Zeile trifft welchen Standort
+
+Der Reihe nach, die erste zutreffende Regel gewinnt:
+
+1. **Standort-ID in der Spalte `Nr`.** Steht dort eine Nummer, zählt ausschließlich sie. Name, Adresse und Stadt dürfen dabei abweichen (Umbenennung, Umzug). Eine unbekannte Nummer ist ein Konflikt.
+2. **Adresse:** Straße + Hausnummer und dieselbe Stadt oder dieselbe PLZ. Nur wenn genau ein Standort passt, wird geschrieben.
+3. **Name + Stadt**, aber nur wenn keine Straße in der Zeile steht oder der gefundene Standort keine Straße hat. Weicht die Straße ab, ist das ein Konflikt.
+
+Alles andere wird **nicht** geschrieben, sondern in der Vorschau als Konflikt mit Zeile und Grund gelistet, zum Beispiel:
+
+- `Zeile 3 · Kette Testfiliale, Teststadt: Mehrere Standorte heißen "Kette Testfiliale" in Teststadt (IDs 16, 17), keiner hat die Adresse "Teststraße 9". Bitte die Standort-ID in die Spalte Nr schreiben.`
+- `Zeile 5 · Einzel Testladen, Teststadt: Adresse weicht ab: Datei "Einzelweg 99, Teststadt", gespeichert "Einzelweg 3, Teststadt" (ID 21). Nichts geändert.`
+- `Zeile 7: Standort-ID 999999 gibt es nicht.`
+
+Der Grund für diese Strenge: Eine Kette kann zwei Filialen mit demselben Namen in einer Stadt haben. Eine Zuordnung nur über den Namen würde Zeiten, Fotos, Zertifikatsangaben oder Meldungen an den falschen Laden hängen, und niemand merkt es.
+
+Bei einer Aktualisierung über die Spalte `Nr` dürfen die Koordinaten fehlen; dann bleiben die gespeicherten stehen. Beim Anlegen sind sie Pflicht.
 
 Der Import legt nichts in der App an: neue Zeilen sind zunächst „Prüfung ausstehend“ und nicht veröffentlicht.
 
@@ -31,10 +49,10 @@ Der Import legt nichts in der App an: neue Zeilen sind zunächst „Prüfung aus
 
 - Bilder als JPG, PNG, WEBP oder GIF, je bis 4 MB.
 - Zuordnung in dieser Reihenfolge:
-  1. Tabelle `fotos.xlsx` oder `fotos.csv` im ZIP mit den Spalten **Datei** und **Standort** (Name oder `Name|Stadt`, oder die Standort-Nummer).
+  1. Tabelle `fotos.xlsx` oder `fotos.csv` im ZIP mit den Spalten **Datei** und **Standort** (Standort-Nummer, oder `Name|Stadt`, oder Name).
   2. Dateiname beginnt mit der Standort-Nummer: `12-foto.jpg`.
-  3. Dateiname entspricht dem Standortnamen (ohne Endung).
-- Nicht zuordenbare Bilder werden nur aufgelistet, es wird nichts geraten.
+  3. Dateiname entspricht dem Standortnamen (ohne Endung), aber nur wenn genau ein Standort so heißt.
+- Nicht zuordenbare oder mehrdeutige Bilder werden nur aufgelistet, es wird nichts geraten. Bei zwei Filialen gleichen Namens heißt es dann ausdrücklich „mehrere Standorte heißen …“.
 
 ## Grenzen
 

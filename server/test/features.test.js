@@ -143,6 +143,108 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const publicAfter = await api(`/api/v1/locations/${created.id}`);
   ok(publicAfter.status === 404, 'unveröffentlichter Standort bleibt aus der App heraus');
 
+  console.log('[8] Excel-Import: zwei Filialen gleichen Namens in einer Stadt');
+  const mk = (name, city, street, phone) => api('/api/v1/admin/locations', {
+    method: 'POST', cookie,
+    body: { name, categoryId: 1, city, street, lat: 50.71 + Math.random() * 0.001, lng: 7.11, phone, status: 'pending' },
+  });
+  const branchA = await mk('Kette Testfiliale', 'Teststadt', 'Teststraße 1', '0228 111111');
+  const branchB = await mk('Kette Testfiliale', 'Teststadt', 'Teststraße 2', '0228 222222');
+  eq(branchA.status, 200, 'erste Testfiliale angelegt');
+  eq(branchB.status, 200, 'zweite Testfiliale angelegt');
+  const idA = branchA.json.location.id;
+  const idB = branchB.json.location.id;
+  ok(idA !== idB, 'zwei getrennte Standorte');
+
+  const imp = rows => api('/api/v1/admin/locations/import.xlsx', {
+    method: 'POST', cookie,
+    body: { dataBase64: buildXlsx([{ name: 'Standorte', rows }]).toString('base64') },
+  });
+  const head = ['Name', 'Kategorie', 'Stadt', 'Strasse', 'Breitengrad', 'Laengengrad', 'Telefon'];
+
+  // Ohne ID, gleicher Name und Stadt, aber eindeutige Adresse: nur die passende Filiale ändern.
+  const byStreet = await imp([head, ['Kette Testfiliale', 'restaurant', 'Teststadt', 'Teststraße 2', 50.71, 7.11, '0228 999999']]);
+  eq(byStreet.status, 200, 'Import über die Adresse läuft');
+  eq(byStreet.json.updated, 1, 'genau eine Filiale aktualisiert');
+  eq(byStreet.json.created, 0, 'keine neue Filiale angelegt');
+  eq(byStreet.json.conflictCount, 0, 'kein Konflikt bei eindeutiger Adresse');
+  const afterB = await api(`/api/v1/admin/locations/${idB}`, { cookie });
+  const afterA = await api(`/api/v1/admin/locations/${idA}`, { cookie });
+  eq(afterB.json.location.phone, '0228 999999', 'Adresse traf die zweite Filiale');
+  eq(afterA.json.location.phone, '0228 111111', 'erste Filiale blieb unangetastet');
+
+  // Gleicher Name und Stadt, aber dritte Adresse: Konflikt statt falscher Zuordnung.
+  const deviation = await imp([head, ['Kette Testfiliale', 'restaurant', 'Teststadt', 'Teststraße 9', 50.71, 7.11, '0228 333333']]);
+  eq(deviation.status, 200, 'Import mit abweichender Adresse antwortet');
+  eq(deviation.json.updated, 0, 'abweichende Adresse schreibt nichts');
+  eq(deviation.json.created, 0, 'abweichende Adresse legt nichts an');
+  eq(deviation.json.conflictCount, 1, 'abweichende Adresse wird als Konflikt gemeldet');
+  ok(/Mehrere Standorte|Adresse weicht ab/.test(deviation.json.conflicts[0].reason || ''), 'Konfliktgrund nennt Adresse oder Mehrdeutigkeit', deviation.json.conflicts[0]);
+
+  // Eindeutiger Name in der Stadt, aber andere Straße: klare Adressabweichung.
+  const solo = await mk('Einzel Testladen', 'Teststadt', 'Einzelweg 3', '0228 666666');
+  const soloId = solo.json.location.id;
+  const soloDeviation = await imp([['Name', 'Kategorie', 'Stadt', 'Strasse', 'Breitengrad', 'Laengengrad', 'Telefon'],
+    ['Einzel Testladen', 'restaurant', 'Teststadt', 'Einzelweg 99', 50.71, 7.11, '0228 777777']]);
+  eq(soloDeviation.json.conflictCount, 1, 'einzelne Filiale mit anderer Straße ist ein Konflikt');
+  ok((soloDeviation.json.conflicts[0].reason || '').includes('Adresse weicht ab'), 'Konfliktgrund nennt die Adressabweichung', soloDeviation.json.conflicts[0]);
+  const soloAfter = await api(`/api/v1/admin/locations/${soloId}`, { cookie });
+  eq(soloAfter.json.location.phone, '0228 666666', 'abweichende Adresse überschreibt nichts');
+  const stillA = await api(`/api/v1/admin/locations/${idA}`, { cookie });
+  eq(stillA.json.location.phone, '0228 111111', 'keine der Filialen wurde verändert');
+
+  // Mehrdeutig ohne Adresse: zwei Filialen gleichen Namens, Zeile ohne Straße.
+  const ambiguous = await imp([['Name', 'Kategorie', 'Stadt', 'Breitengrad', 'Laengengrad', 'Telefon'],
+    ['Kette Testfiliale', 'restaurant', 'Teststadt', 50.71, 7.11, '0228 444444']]);
+  eq(ambiguous.json.conflictCount, 1, 'mehrdeutiger Name ohne Adresse ist ein Konflikt');
+  ok((ambiguous.json.conflicts[0].reason || '').includes(String(idA)) && ambiguous.json.conflicts[0].reason.includes(String(idB)), 'Konflikt nennt beide Standort-IDs', ambiguous.json.conflicts[0]);
+
+  // Mit Standort-ID: nur über die ID zuordnen, auch wenn Name und Straße abweichen.
+  const byId = await imp([['Nr', 'Name', 'Kategorie', 'Stadt', 'Strasse', 'Breitengrad', 'Laengengrad', 'Telefon'],
+    [String(idA), 'Kette Testfiliale Filiale Nord', 'restaurant', 'Teststadt', 'Neue Straße 7', 50.71, 7.11, '0228 555555']]);
+  eq(byId.json.updated, 1, 'Zeile mit ID aktualisiert genau einen Standort');
+  eq(byId.json.conflictCount, 0, 'Zeile mit gültiger ID ist kein Konflikt');
+  const renamed = await api(`/api/v1/admin/locations/${idA}`, { cookie });
+  eq(renamed.json.location.name, 'Kette Testfiliale Filiale Nord', 'Name wurde über die ID geändert');
+  const untouchedB = await api(`/api/v1/admin/locations/${idB}`, { cookie });
+  eq(untouchedB.json.location.name, 'Kette Testfiliale', 'zweite Filiale blieb unverändert');
+
+  // Aktualisierung über die ID braucht keine Koordinaten.
+  const noCoords = await imp([['Nr', 'Name', 'Kategorie', 'Stadt', 'Telefon'],
+    [String(idB), 'Kette Testfiliale', 'restaurant', 'Teststadt', '0228 888888']]);
+  eq(noCoords.json.updated, 1, 'Zeile mit ID ohne Koordinaten aktualisiert');
+  eq(noCoords.json.skipped, 0, 'Zeile mit ID ohne Koordinaten wird nicht übersprungen');
+  const coordsKept = await api(`/api/v1/admin/locations/${idB}`, { cookie });
+  eq(coordsKept.json.location.phone, '0228 888888', 'Telefon wurde übernommen');
+  ok(coordsKept.json.location.lat === 50.71, 'gespeicherte Koordinaten bleiben stehen', coordsKept.json.location.lat);
+
+  // Unbekannte ID: Konflikt, nichts anlegen.
+  const badId = await imp([['Nr', 'Name', 'Kategorie', 'Stadt', 'Breitengrad', 'Laengengrad'],
+    ['999999', 'Geisterfiliale', 'restaurant', 'Teststadt', 50.71, 7.11]]);
+  eq(badId.json.conflictCount, 1, 'unbekannte Standort-ID ist ein Konflikt');
+  eq(badId.json.created, 0, 'unbekannte ID legt nichts an');
+
+  console.log('[9] Export und Wiederimport über die Standort-ID');
+  const exportRes = await fetch(`${BASE}/api/v1/admin/export.xlsx?type=locations`, { headers: { cookie } }).then(r => r.arrayBuffer());
+  const exported = parseXlsx(Buffer.from(exportRes))[0];
+  eq(exported.rows[0][0], 'Nr', 'Excel-Export beginnt mit der Standort-Nr');
+  const reimport = await api('/api/v1/admin/locations/import.xlsx', { method: 'POST', cookie, body: { dataBase64: Buffer.from(exportRes).toString('base64') } });
+  eq(reimport.json.conflictCount, 0, 'eigener Export lässt sich ohne Konflikt einlesen', reimport.json.conflicts.slice(0, 3));
+  eq(reimport.json.created, 0, 'eigener Export legt keine Duplikate an');
+  ok(reimport.json.updated >= 15, 'eigener Export aktualisiert alle Zeilen', reimport.json);
+
+  console.log('[10] Fotos bei mehrdeutigem Namen');
+  // Zwei frische Filialen mit gleichem Namen, damit die Zuordnung wirklich mehrdeutig ist.
+  const photoA = await mk('Foto Kette', 'Fotostadt', 'Fotoweg 1', '0228 810001');
+  const photoB = await mk('Foto Kette', 'Fotostadt', 'Fotoweg 2', '0228 810002');
+  ok(photoA.status === 200 && photoB.status === 200, 'zwei Foto-Testfilialen angelegt');
+  const zip2 = createZip([{ name: 'foto-kette.jpg', data: PNG }]);
+  const photoAmb = await api('/api/v1/admin/photos/import', { method: 'POST', cookie, body: { dataBase64: zip2.toString('base64') } });
+  eq(photoAmb.json.attached, 0, 'mehrdeutiger Name hängt kein Bild an');
+  ok(photoAmb.json.unmatched.length === 1 && /mehrere Standorte/.test(photoAmb.json.unmatched[0]), 'mehrdeutiges Foto wird gemeldet', photoAmb.json.unmatched);
+  const photoAafter = await api(`/api/v1/admin/locations/${photoA.json.location.id}`, { cookie });
+  eq(photoAafter.json.location.images.length, 0, 'keine der beiden Filialen bekam das Bild');
+
   console.log(`\n=== Ergebnis: ${pass} Prüfungen bestanden, ${failures.length} fehlgeschlagen ===`);
   if (failures.length) { console.log(failures.map(f => ` - ${f}`).join('\n')); process.exitCode = 1; }
 })();

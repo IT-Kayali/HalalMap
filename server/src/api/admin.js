@@ -177,15 +177,16 @@ function listQuery(db, q, forExport = false) {
   return { total: ids.length, page, perPage, items: ids.slice((page - 1) * perPage, page * perPage).map(id => adminLocation(db, id)).filter(Boolean) };
 }
 
-const CSV_HEADER = ['Name', 'Kategorie', 'Stadt', 'Land', 'Strasse', 'PLZ', 'Breitengrad', 'Laengengrad', 'Telefon', 'Website',
+const CSV_HEADER = ['Nr', 'Name', 'Kategorie', 'Stadt', 'Land', 'Strasse', 'PLZ', 'Breitengrad', 'Laengengrad', 'Telefon', 'Website',
   'Kueche', 'Beschreibung', 'Pruefstatus', 'Letzte_Pruefung', 'Naechste_Pruefung', 'Alkohol', 'Schweinefleisch',
-  'Zertifikat', 'Zertifizierer', 'Zertifikat_gueltig_bis', 'Oeffnungszeiten', 'Interne_Notizen',
+  'Zertifikat', 'Zertifizierer', 'Zertifikat_Nr', 'Zertifikat_gueltig_bis', 'Oeffnungszeiten', 'Interne_Notizen',
   'Quelle', 'Quelle_URL', 'Zertifikat_geprueft_von'];
-const CSV_KEYS = ['name', 'category', 'city', 'country', 'street', 'postal_code', 'lat', 'lng', 'phone', 'website',
+const CSV_KEYS = ['id', 'name', 'category', 'city', 'country', 'street', 'postal_code', 'lat', 'lng', 'phone', 'website',
   'cuisine', 'description', 'status', 'last_check_at', 'next_check_at', 'serves_alcohol', 'serves_pork',
-  'cert_name', 'cert_issuer', 'cert_valid_until', 'opening_hours', 'internal_notes',
+  'cert_name', 'cert_issuer', 'cert_number', 'cert_valid_until', 'opening_hours', 'internal_notes',
   'source', 'source_url', 'cert_checked_by'];
 const HEADER_ALIASES = {
+  id: ['nr', 'id', 'standort_id', 'standortnr', 'standort_nr'],
   name: ['name', 'standort', 'restaurant'], category: ['kategorie', 'category'], city: ['stadt', 'city'],
   country: ['land', 'country'], street: ['strasse', 'straße', 'street', 'adresse'], postal_code: ['plz', 'postal_code', 'postleitzahl'],
   lat: ['breitengrad', 'lat', 'latitude'], lng: ['laengengrad', 'längengrad', 'lng', 'lon', 'longitude'],
@@ -194,6 +195,7 @@ const HEADER_ALIASES = {
   last_check_at: ['letzte_pruefung', 'letzte prüfung', 'last_check_at'], next_check_at: ['naechste_pruefung', 'nächste prüfung', 'next_check_at'],
   serves_alcohol: ['alkohol', 'serves_alcohol'], serves_pork: ['schweinefleisch', 'serves_pork'],
   cert_name: ['zertifikat', 'cert_name'], cert_issuer: ['zertifizierer', 'cert_issuer'],
+  cert_number: ['zertifikat_nr', 'zertifikat_nummer', 'cert_number'],
   cert_valid_until: ['zertifikat_gueltig_bis', 'zertifikat_gültig_bis', 'cert_valid_until'],
   opening_hours: ['oeffnungszeiten', 'öffnungszeiten', 'opening_hours'], internal_notes: ['interne_notizen', 'internal_notes', 'notizen'],
   source: ['quelle', 'source', 'herkunft'], source_url: ['quelle_url', 'quell_url', 'source_url', 'quelllink'],
@@ -256,7 +258,40 @@ function findCategory(db, raw) {
   return null;
 }
 
-/// Importiert Standorte aus einer Tabelle (CSV oder Excel). Gibt eine Zusammenfassung zurück.
+/// Normalisiert Text für den Vergleich: Kleinschreibung, Umlaute ausgeschrieben,
+/// Satzzeichen weg, "Str." wird zu "strasse".
+function normText(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/\bstr\.?(?=\s|$)/g, 'strasse')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/// Zerlegt "Hauptstr. 12a" in Straßenname und Hausnummer.
+function splitStreet(value) {
+  const text = normText(value);
+  if (!text) return { street: '', number: '' };
+  const m = text.match(/^(.*?)\s+(\d+\s*[a-z]?)$/);
+  if (!m) return { street: text, number: '' };
+  return { street: m[1].trim(), number: m[2].replace(/\s+/g, '') };
+}
+
+/// Straße + Hausnummer als Vergleichsschlüssel, leer wenn keine Straße eingetragen ist.
+function streetKey(value) {
+  const parts = splitStreet(value);
+  if (!parts.street) return '';
+  return `${parts.street} ${parts.number}`.trim();
+}
+
+/// Importiert Standorte aus einer Tabelle (CSV oder Excel).
+///
+/// Zuordnung in dieser Reihenfolge:
+///   1. Standort-ID aus der Datei (Spalte "Nr") – dann zählt nur die ID.
+///   2. Straße + Hausnummer und Stadt oder PLZ.
+///   3. Gleicher Name und gleiche Stadt, aber nur wenn die Adresse nicht abweicht.
+/// Alles andere wird als Konflikt gemeldet und nicht geschrieben.
 function importLocationTable(db, parsed, dryRun, user) {
   if (!parsed.rows.length) throw new HttpError(400, 'empty_table', 'Die Datei enthält keine Datenzeilen.');
   const headerMap = {};
@@ -266,61 +301,139 @@ function importLocationTable(db, parsed, dryRun, user) {
     if (found) headerMap[key] = found;
   }
   if (!headerMap.name || !headerMap.city) throw new HttpError(400, 'bad_header', 'Die Tabelle braucht mindestens die Spalten Name und Stadt.');
-  const result = { created: 0, updated: 0, skipped: 0, errors: [], dryRun: !!dryRun };
-  let index = 1;
+
+  const result = { created: 0, updated: 0, skipped: 0, conflicts: [], errors: [], dryRun: !!dryRun };
+  result.conflictCount = 0;
+
+  // Bestand einmal laden und indizieren, damit die Zuordnung nachvollziehbar bleibt.
+  const existingRows = db.prepare('SELECT id, name, city, postal_code, street FROM locations').all();
+  const byId = new Map(existingRows.map(l => [l.id, l]));
+  const byStreet = new Map();
+  const byNameCity = new Map();
+  const index = (loc) => {
+    const sk = streetKey(loc.street);
+    if (sk) {
+      if (!byStreet.has(sk)) byStreet.set(sk, []);
+      if (!byStreet.get(sk).some(l => l.id === loc.id)) byStreet.get(sk).push(loc);
+    }
+    const nk = `${normText(loc.name)}|${normText(loc.city)}`;
+    if (!byNameCity.has(nk)) byNameCity.set(nk, []);
+    if (!byNameCity.get(nk).some(l => l.id === loc.id)) byNameCity.get(nk).push(loc);
+  };
+  existingRows.forEach(index);
+
+  let lineNo = 1;
   for (const row of parsed.rows) {
-    index += 1;
+    lineNo += 1;
     const get = k => (headerMap[k] ? String(row[headerMap[k]] || '').trim() : '');
     const name = get('name');
     const city = get('city');
-    if (!name || !city) { result.skipped += 1; result.errors.push(`Zeile ${index}: Name oder Stadt fehlt.`); continue; }
+    const postalCode = get('postal_code');
+    const street = get('street');
+    if (!name || !city) { result.skipped += 1; result.errors.push(`Zeile ${lineNo}: Name oder Stadt fehlt.`); continue; }
     const cat = findCategory(db, get('category'));
-    if (!cat) { result.skipped += 1; result.errors.push(`Zeile ${index}: unbekannte Kategorie "${get('category')}".`); continue; }
+    if (!cat) { result.skipped += 1; result.errors.push(`Zeile ${lineNo}: unbekannte Kategorie "${get('category')}".`); continue; }
+    // 1) Zuordnung über die Standort-ID, wenn sie in der Datei steht.
+    const rawId = get('id');
+    let target = null;
+    let conflict = null;
+    if (rawId) {
+      const idNum = Number.parseInt(rawId, 10);
+      if (!Number.isFinite(idNum)) conflict = `Standort-ID "${rawId}" ist keine Zahl.`;
+      else if (!byId.has(idNum)) conflict = `Standort-ID ${idNum} gibt es nicht.`;
+      else target = byId.get(idNum);
+    } else {
+      // 2) Zuordnung über Straße + Hausnummer und Stadt oder PLZ.
+      const sk = streetKey(street);
+      const addrMatches = sk
+        ? (byStreet.get(sk) || []).filter(l => normText(l.city) === normText(city) || (postalCode && normText(l.postal_code) === normText(postalCode)))
+        : [];
+      if (addrMatches.length === 1) target = addrMatches[0];
+      else if (addrMatches.length > 1) conflict = `Mehrere Standorte passen zur Adresse (IDs ${addrMatches.map(m => m.id).join(', ')}). Bitte die Standort-ID in die Spalte Nr schreiben.`;
+      else {
+        // 3) Gleicher Name und gleiche Stadt, aber nur ohne Adressabweichung.
+        const nameCity = byNameCity.get(`${normText(name)}|${normText(city)}`) || [];
+        if (nameCity.length > 1) {
+          conflict = sk
+            ? `Mehrere Standorte heißen "${name}" in ${city} (IDs ${nameCity.map(m => m.id).join(', ')}), keiner hat die Adresse "${street}". Bitte die Standort-ID in die Spalte Nr schreiben.`
+            : `Mehrere Standorte heißen "${name}" in ${city} (IDs ${nameCity.map(m => m.id).join(', ')}). Bitte die Standort-ID in die Spalte Nr schreiben.`;
+        } else if (nameCity.length === 1) {
+          const candidate = nameCity[0];
+          const candidateKey = streetKey(candidate.street);
+          if (sk && candidateKey && sk !== candidateKey) {
+            conflict = `Adresse weicht ab: Datei "${street}, ${city}", gespeichert "${candidate.street}, ${candidate.city}" (ID ${candidate.id}). Nichts geändert.`;
+          } else if (sk && !candidateKey) {
+            // Bestand ohne Straße: die Datei ergänzt sie, das ist keine Abweichung.
+            target = candidate;
+          } else {
+            target = candidate;
+          }
+        }
+      }
+    }
+
+    if (conflict) {
+      result.conflictCount += 1;
+      result.conflicts.push({ row: lineNo, name, city, reason: conflict });
+      continue;
+    }
+
+    // Koordinaten sind Pflicht beim Anlegen. Bei einer Aktualisierung dürfen sie fehlen,
+    // dann bleiben die gespeicherten Koordinaten stehen.
     const lat = toFloat(get('lat'), null);
     const lng = toFloat(get('lng'), null);
-    if (lat === null || lng === null || !validLat(lat) || !validLng(lng)) { result.skipped += 1; result.errors.push(`Zeile ${index}: Koordinaten fehlen oder sind ungültig.`); continue; }
+    const coordsOk = lat !== null && lng !== null && validLat(lat) && validLng(lng);
+    if (!coordsOk && !target) {
+      result.skipped += 1;
+      result.errors.push(`Zeile ${lineNo}: Koordinaten fehlen oder sind ungültig.`);
+      continue;
+    }
+
     const statusRaw = get('status').toLowerCase();
     const status = STATUS_ALIASES[statusRaw] || (STATUSES.includes(statusRaw) ? statusRaw : 'pending');
-    const existing = db.prepare('SELECT * FROM locations WHERE lower(name) = lower(?) AND lower(city) = lower(?)').get(name, city);
     const values = {
-      name, city, lat, lng, category_id: cat.id, status,
+      name, city, ...(coordsOk ? { lat, lng } : {}), category_id: cat.id, status,
       country: (get('country') || 'DE').slice(0, 2).toUpperCase(),
-      street: get('street') || null, postal_code: get('postal_code') || null, phone: get('phone') || null,
+      street: street || null, postal_code: postalCode || null, phone: get('phone') || null,
       website: get('website') || null, cuisine: get('cuisine') || null, description: get('description') || null,
       last_check_at: get('last_check_at') || null, next_check_at: get('next_check_at') || null,
       serves_alcohol: triBool(get('serves_alcohol')), serves_pork: triBool(get('serves_pork')),
       cert_name: get('cert_name') || null, cert_issuer: get('cert_issuer') || null,
-      cert_valid_until: get('cert_valid_until') || null, internal_notes: get('internal_notes') || null,
+      cert_valid_until: get('cert_valid_until') || null, cert_number: get('cert_number') || null, internal_notes: get('internal_notes') || null,
       published: status === 'verified' ? 1 : 0,
     };
-    // Herkunft nur setzen, wenn sie in der Datei steht; sonst bleibt ein vorhandener Wert erhalten.
     if (get('source')) values.source = get('source');
-    else if (!existing) values.source = null;
+    else if (!target) values.source = null;
     if (get('source_url')) values.source_url = get('source_url');
     if (get('cert_checked_by')) values.cert_checked_by = get('cert_checked_by');
-    if (existing) {
-      // Bei vorhandenen Zeilen nur überschreiben, was in der Datei gefüllt ist.
-      for (const key of ['street', 'postal_code', 'phone', 'website', 'cuisine', 'description', 'last_check_at', 'next_check_at', 'cert_name', 'cert_issuer', 'cert_valid_until', 'internal_notes']) {
+    if (target) {
+      for (const key of ['street', 'postal_code', 'phone', 'website', 'cuisine', 'description', 'last_check_at', 'next_check_at', 'cert_name', 'cert_issuer', 'cert_number', 'cert_valid_until', 'internal_notes']) {
         if (values[key] === null) delete values[key];
       }
     }
     const hours = hoursFromText(get('opening_hours'));
-    if (dryRun) { if (existing) result.updated += 1; else result.created += 1; continue; }
+    if (dryRun) { if (target) result.updated += 1; else result.created += 1; continue; }
     const now = nowIso();
     const cols = Object.keys(values);
-    if (existing) {
+    if (target) {
       db.prepare(`UPDATE locations SET ${cols.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
-        .run(...cols.map(c => values[c]), now, existing.id);
-      if (hours.length) writeHours(db, existing.id, hours);
+        .run(...cols.map(c => values[c]), now, target.id);
+      if (hours.length) writeHours(db, target.id, hours);
       result.updated += 1;
     } else {
       const info = db.prepare(`INSERT INTO locations (${cols.join(',')}, created_at, updated_at) VALUES (${cols.map(() => '?').join(',')}, ?, ?)`)
         .run(...cols.map(c => values[c]), now, now);
-      if (hours.length) writeHours(db, Number(info.lastInsertRowid), hours);
+      const newId = Number(info.lastInsertRowid);
+      if (hours.length) writeHours(db, newId, hours);
+      index({ id: newId, name, city, postal_code: postalCode || null, street: street || null });
+      byId.set(newId, { id: newId, name, city, postal_code: postalCode || null, street: street || null });
       result.created += 1;
     }
   }
-  if (!dryRun) audit(db, user, 'import', 'location', null, `Tabellen-Import: ${result.created} neu, ${result.updated} aktualisiert, ${result.skipped} übersprungen`);
+  if (!dryRun) {
+    audit(db, user, 'import', 'location', null,
+      `Tabellen-Import: ${result.created} neu, ${result.updated} aktualisiert, ${result.skipped} übersprungen, ${result.conflictCount} Konflikte`);
+  }
   return result;
 }
 
@@ -409,12 +522,12 @@ export function registerAdminRoutes(db, { uploadDir }) {
     const rows = ids.map(id => {
       const l = adminLocation(db, id);
       const values = [
-        l.name, l.categoryKey, l.city, l.country, l.street || '', l.postalCode || '', l.lat, l.lng,
+        l.id, l.name, l.categoryKey, l.city, l.country, l.street || '', l.postalCode || '', l.lat, l.lng,
         l.phone || '', l.website || '', l.cuisine || '', l.description || '', l.status,
         l.lastCheckAt || '', l.nextCheckAt || '',
         l.servesAlcohol === null ? '' : (l.servesAlcohol ? 'ja' : 'nein'),
         l.servesPork === null ? '' : (l.servesPork ? 'ja' : 'nein'),
-        l.certName || '', l.certIssuer || '', l.certValidUntil || '',
+        l.certName || '', l.certIssuer || '', l.certNumber || '', l.certValidUntil || '',
         hoursToText(l.openingHours.map(h => ({ weekday: h.weekday, open_min: h.openMin, close_min: h.closeMin }))),
         l.internalNotes || '', l.source || '', l.sourceUrl || '', l.certCheckedBy || '',
       ];
@@ -1421,10 +1534,18 @@ export function registerAdminRoutes(db, { uploadDir }) {
       for (const r of rows) if (r.datei) mapping.set(r.datei.toLowerCase(), r.standort);
     }
     const norm = v => String(v || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
-    const byNameCity = new Map();
-    for (const l of db.prepare('SELECT id, name, city FROM locations').all()) byNameCity.set(norm(l.name), l.id);
+    const addTo = (map, key, id) => {
+      if (!key) return;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(id);
+    };
+    const byName = new Map();
     const bySlug = new Map();
-    for (const l of db.prepare('SELECT id, name, city FROM locations').all()) bySlug.set(`${norm(l.name)}|${norm(l.city)}`, l.id);
+    for (const l of db.prepare('SELECT id, name, city FROM locations').all()) {
+      addTo(byName, norm(l.name), l.id);
+      addTo(bySlug, `${norm(l.name)}|${norm(l.city)}`, l.id);
+    }
+    const uniqueId = list => (list && list.length === 1 ? list[0] : null);
 
     const result = { attached: 0, skipped: 0, unmatched: [], errors: [] };
     const images = files.filter(e => /\.(jpe?g|png|webp|gif)$/i.test(e.name));
@@ -1442,7 +1563,13 @@ export function registerAdminRoutes(db, { uploadDir }) {
         if (Number.isFinite(asId) && db.prepare('SELECT id FROM locations WHERE id = ?').get(asId)) locationId = asId;
         else {
           const [namePart, cityPart] = String(target).split('|');
-          locationId = bySlug.get(`${norm(namePart)}|${norm(cityPart)}`) || byNameCity.get(norm(namePart)) || null;
+          const bySlugHit = uniqueId(bySlug.get(`${norm(namePart)}|${norm(cityPart)}`));
+          const byNameHit = uniqueId(byName.get(norm(namePart)));
+          locationId = bySlugHit || byNameHit || null;
+          if (!locationId && (bySlug.get(`${norm(namePart)}|${norm(cityPart)}`) || byName.get(norm(namePart)))?.length > 1) {
+            result.unmatched.push(`${base} (mehrere Standorte heißen "${namePart}")`);
+            continue;
+          }
         }
       }
       if (!locationId) {
@@ -1451,7 +1578,12 @@ export function registerAdminRoutes(db, { uploadDir }) {
       }
       if (!locationId) {
         const stem = norm(base.replace(/\.[a-z0-9]+$/i, '').replace(/[-_ ]*\d+$/, ''));
-        locationId = byNameCity.get(stem) || null;
+        const stemMatches = byName.get(stem) || [];
+        if (stemMatches.length === 1) locationId = stemMatches[0];
+        else if (stemMatches.length > 1) {
+          result.unmatched.push(`${base} (mehrere Standorte heißen "${stem}")`);
+          continue;
+        }
       }
       if (!locationId) { result.unmatched.push(base); continue; }
       const safe = `${locationId}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext === 'jpeg' ? 'jpg' : ext}`;

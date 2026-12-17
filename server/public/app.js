@@ -273,7 +273,8 @@ function openImportDialog(params) {
   const root = $('#modal-root');
   root.innerHTML = `<div class="modal-backdrop"><div class="modal">
     <h2>CSV-Import</h2>
-    <p class="muted small">Spalten: Name, Kategorie, Stadt, Land, Strasse, PLZ, Breitengrad, Laengengrad, Pruefstatus, Letzte_Pruefung, Naechste_Pruefung, Alkohol, Schweinefleisch, Zertifikat, Zertifizierer, Zertifikat_gueltig_bis, Oeffnungszeiten, Interne_Notizen. Trennzeichen Semikolon oder Komma. Vorhandene Standorte (gleicher Name + Stadt) werden aktualisiert.</p>
+    <p class="muted small">Spalten: Nr, Name, Kategorie, Stadt, Land, Strasse, PLZ, Breitengrad, Laengengrad, Pruefstatus, Letzte_Pruefung, Naechste_Pruefung, Alkohol, Schweinefleisch, Zertifikat, Zertifizierer, Zertifikat_Nr, Zertifikat_gueltig_bis, Zertifikat_geprueft_von, Quelle, Quelle_URL, Oeffnungszeiten, Interne_Notizen. Trennzeichen Semikolon oder Komma.
+      Zuordnung: Standort-ID in der Spalte Nr, sonst Strasse + Hausnummer und Stadt/PLZ, sonst Name + Stadt ohne Adressabweichung. Mehrdeutige Treffer werden als Konflikt gemeldet und nicht geschrieben.</p>
     <input type="file" id="csv-file" accept=".csv,text/csv">
     <div id="import-result" class="small"></div>
     <div class="modal-actions"><button class="btn" id="import-cancel">Schließen</button><button class="btn btn-primary" id="import-run" disabled>Importieren</button></div>
@@ -287,8 +288,7 @@ function openImportDialog(params) {
     csvText = await file.text();
     try {
       const preview = await api('/api/v1/admin/locations/import', { method: 'POST', body: { csv: csvText, dryRun: true } });
-      root.querySelector('#import-result').innerHTML = `<p>Vorschau: <strong>${preview.created}</strong> neu, <strong>${preview.updated}</strong> aktualisiert, <strong>${preview.skipped}</strong> übersprungen.</p>
-        ${preview.errors.length ? `<ul>${preview.errors.slice(0, 10).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`;
+      root.querySelector('#import-result').innerHTML = importSummaryHtml(preview);
       root.querySelector('#import-run').disabled = false;
     } catch (err) {
       root.querySelector('#import-result').innerHTML = `<p class="form-error">${esc(err.message)}</p>`;
@@ -297,8 +297,9 @@ function openImportDialog(params) {
   root.querySelector('#import-run').addEventListener('click', async () => {
     try {
       const res = await api('/api/v1/admin/locations/import', { method: 'POST', body: { csv: csvText } });
-      close();
-      toast(`Import fertig: ${res.created} neu, ${res.updated} aktualisiert, ${res.skipped} übersprungen.`);
+      root.querySelector('#import-result').innerHTML = `<p><strong>Import abgeschlossen.</strong></p>` + importSummaryHtml(res);
+      root.querySelector('#import-run').disabled = true;
+      toast(`Import fertig: ${res.created} neu, ${res.updated} aktualisiert, ${res.conflictCount || 0} Konflikte.`, (res.conflictCount || 0) > 0);
       renderLocations(params);
     } catch (err) { toast(err.message, true); }
   });
@@ -670,6 +671,15 @@ async function renderShops() {
   $('#shops-photos').addEventListener('click', () => openPhotoImportDialog(() => renderShops()));
 }
 
+/// Einheitliche Zusammenfassung für Import-Vorschau und Ergebnis, inklusive Konflikten.
+function importSummaryHtml(res) {
+  const conflicts = res.conflicts || [];
+  return `<p>${res.dryRun ? 'Vorschau' : 'Ergebnis'}: <strong>${res.created}</strong> neu, <strong>${res.updated}</strong> aktualisiert,
+      <strong>${res.skipped}</strong> übersprungen, <strong>${res.conflictCount || conflicts.length}</strong> Konflikte (nicht geschrieben).</p>
+    ${conflicts.length ? `<p class="small"><strong>Konflikte:</strong></p><ul class="small" style="max-height:220px;overflow:auto">${conflicts.slice(0, 40).map(c => `<li>Zeile ${c.row}${c.name ? ' · ' + esc(c.name) + (c.city ? ', ' + esc(c.city) : '') : ''}: ${esc(c.reason)}</li>`).join('')}</ul>` : ''}
+    ${res.errors && res.errors.length ? `<ul class="small">${res.errors.slice(0, 10).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`;
+}
+
 /* ---------------- Excel-Import ---------------- */
 function openExcelImportDialog(params, after) {
   const root = $('#modal-root');
@@ -677,8 +687,10 @@ function openExcelImportDialog(params, after) {
     <h2>Excel-Import</h2>
     <p class="muted small">Datei mit dem Blatt „Standorte“ (so wie beim Export). Pflicht sind die Spalten <strong>Name</strong> und <strong>Stadt</strong>.
       Optional: Kategorie, Land, Strasse, PLZ, Breitengrad, Laengengrad, Telefon, Website, Kueche, Beschreibung, Pruefstatus,
-      Quelle, Quelle_URL, Zertifikat, Zertifizierer, Zertifikat_gueltig_bis, Zertifikat_geprueft_von, Oeffnungszeiten, Interne_Notizen.
-      Gleicher Name und gleiche Stadt aktualisiert eine vorhandene Zeile.</p>
+      Quelle, Quelle_URL, Zertifikat, Zertifizierer, Zertifikat_Nr, Zertifikat_gueltig_bis, Zertifikat_geprueft_von, Oeffnungszeiten, Interne_Notizen.</p>
+    <p class="muted small">Zuordnung: Steht in der Spalte <strong>Nr</strong> eine Standort-ID, zählt nur diese. Ohne Nr entscheidet die Adresse
+      (Strasse + Hausnummer und Stadt oder PLZ). Nur wenn die Adresse fehlt, wird über Name und Stadt zugeordnet – und nur, solange die
+      gespeicherte Adresse nicht abweicht. Mehrdeutige Treffer und abweichende Adressen werden als Konflikt gelistet und <strong>nicht</strong> geschrieben.</p>
     <input type="file" id="xlsx-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
     <div id="xlsx-result" class="small"></div>
     <div class="modal-actions"><button class="btn" id="xlsx-cancel">Schließen</button><button class="btn btn-primary" id="xlsx-run" disabled>Importieren</button></div>
@@ -692,8 +704,7 @@ function openExcelImportDialog(params, after) {
     base64 = await new Promise(resolve => { const fr = new FileReader(); fr.onload = () => resolve(String(fr.result).replace(/^data:[^;]+;base64,/, '')); fr.readAsDataURL(file); });
     try {
       const preview = await api('/api/v1/admin/locations/import.xlsx', { method: 'POST', body: { dataBase64: base64, dryRun: true } });
-      root.querySelector('#xlsx-result').innerHTML = `<p>Vorschau: <strong>${preview.created}</strong> neu, <strong>${preview.updated}</strong> aktualisiert, <strong>${preview.skipped}</strong> übersprungen.</p>
-        ${preview.errors && preview.errors.length ? `<ul>${preview.errors.slice(0, 10).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`;
+      root.querySelector('#xlsx-result').innerHTML = importSummaryHtml(preview);
       root.querySelector('#xlsx-run').disabled = false;
     } catch (err) {
       root.querySelector('#xlsx-result').innerHTML = `<p class="form-error">${esc(err.message)}</p>`;
@@ -702,8 +713,9 @@ function openExcelImportDialog(params, after) {
   root.querySelector('#xlsx-run').addEventListener('click', async () => {
     try {
       const res = await api('/api/v1/admin/locations/import.xlsx', { method: 'POST', body: { dataBase64: base64 } });
-      close();
-      toast(`Import fertig: ${res.created} neu, ${res.updated} aktualisiert, ${res.skipped} übersprungen.`);
+      root.querySelector('#xlsx-result').innerHTML = `<p><strong>Import abgeschlossen.</strong></p>` + importSummaryHtml(res);
+      root.querySelector('#xlsx-run').disabled = true;
+      toast(`Import fertig: ${res.created} neu, ${res.updated} aktualisiert, ${res.conflictCount || 0} Konflikte.`, (res.conflictCount || 0) > 0);
       if (after) after(); else renderLocations(params || new URLSearchParams());
     } catch (err) { toast(err.message, true); }
   });
