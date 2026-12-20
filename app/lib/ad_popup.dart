@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import 'state.dart';
@@ -42,8 +43,8 @@ class AdPopupDialog extends StatelessWidget {
               borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
               child: imageUrl.isEmpty
                   ? Container(height: 140, color: theme.colorScheme.surfaceContainerHighest)
-                  : Image.network(
-                      imageUrl,
+                  : Image(
+                      image: CachedNetworkImageProvider(imageUrl),
                       height: 160,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(height: 140, color: theme.colorScheme.surfaceContainerHighest),

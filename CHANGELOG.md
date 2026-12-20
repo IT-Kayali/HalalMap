@@ -1,3 +1,9 @@
+## 1.7.0 – 20.12.2026
+
+- **Offline:** Die App speichert die zuletzt geladenen Daten und zeigt sie sofort beim Start, auch ohne Netz, mit dem Hinweis „Offline – gespeicherte Daten vom …“. Die Demo-Daten erscheinen nur noch, wenn nie etwas vom Server geladen wurde.
+- **Weniger Serverlast, App:** Gespeicherte Daten gelten 15 Minuten; in der Zeit fragt die App den Server nicht nach Konfiguration und Standorten. Danach fragt sie mit ETag, unveränderte Daten kommen als 304 ohne Inhalt. Die Detailansicht nutzt frische Listendaten statt eines eigenen Abrufs. Statistik-Ereignisse gehen gebündelt (alle 30 s, ab 25 Stück oder beim Verlassen der App) statt einzeln; der Nutzungs-Ping höchstens einmal am Tag. Bilder werden auf dem Gerät zwischengespeichert.
+- **Weniger Serverlast, Server:** `/config`, `/locations`, `/locations/:id` und `/ads` werden 30 s im Arbeitsspeicher gehalten und bei jeder Änderung im Admin-Panel sofort verworfen. ETag mit Antwort 304, gzip-Komprimierung (Standortliste etwa 85 % kleiner), Bilder unter `/uploads/` mit 30 Tagen Cache-Dauer.
+
 ## 1.6.0 – 20.12.2026
 
 - Neue Angabe **Schlachtung** je Standort: ohne Betäubung, mit Betäubung, beides im Angebot, kein Fleisch oder unbekannt. Im Admin-Editor auswählbar, in CSV/Excel als Spalte `Schlachtung` im- und exportierbar (unbekannte Werte werden im Import-Bericht genannt).

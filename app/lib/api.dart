@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
@@ -15,8 +16,12 @@ class ApiException implements Exception {
 
 class ApiClient {
   String baseUrl;
-  final http.Client _client = http.Client();
-  ApiClient(this.baseUrl);
+  final http.Client _client;
+  ApiClient(this.baseUrl) : _client = testClient ?? http.Client();
+
+  /// Nur für Tests: ersetzt die Netzwerkverbindung durch einen Nachbau.
+  @visibleForTesting
+  static http.Client? testClient;
 
   bool get hasServer => baseUrl.trim().isNotEmpty;
 
@@ -35,6 +40,24 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> config() => _get('/api/v1/config');
+
+  /// Bedingte Abfrage: Mit dem ETag der gespeicherten Daten antwortet der Server
+  /// mit 304 ohne Inhalt, wenn sich nichts geändert hat. Das spart Datenvolumen
+  /// auf dem Gerät und Arbeit auf dem Server.
+  Future<({Map<String, dynamic>? data, String? etag, bool notModified})> getConditional(
+    String path, {
+    Map<String, String>? query,
+    String? etag,
+  }) async {
+    if (!hasServer) throw ApiException('kein Server konfiguriert');
+    final res = await _client
+        .get(_uri(path, query), headers: {if (etag != null && etag.isNotEmpty) 'if-none-match': etag})
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode == 304) return (data: null, etag: etag, notModified: true);
+    if (res.statusCode != 200) throw ApiException('HTTP ${res.statusCode}');
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    return (data: data, etag: res.headers['etag'], notModified: false);
+  }
 
   /// Straßenroute über den eigenen Server. Der Server spricht mit dem Anbieter,
   /// damit kein Anbieter-Schlüssel in die App muss.
@@ -97,15 +120,19 @@ class ApiClient {
 
   /// Schickt Ereignisse (Werbe-Anzeigen, Klicks, Aufrufe) an den Server. Fehler werden bewusst
   /// verschluckt: die App darf dadurch nie blockieren.
-  Future<void> sendEvents(String sessionId, List<Map<String, dynamic>> events, {String? city, String? country}) async {
-    if (!hasServer || events.isEmpty) return;
+  /// Liefert true, wenn der Server die Ereignisse angenommen hat.
+  Future<bool> sendEvents(String sessionId, List<Map<String, dynamic>> events, {String? city, String? country}) async {
+    if (!hasServer || events.isEmpty) return true;
     try {
-      await _client.post(
+      final res = await _client.post(
         _uri('/api/v1/events'),
         headers: {'content-type': 'application/json'},
         body: jsonEncode({'sessionId': sessionId, 'events': events, 'city': city, 'country': country ?? 'DE'}),
       ).timeout(const Duration(seconds: 8));
-    } catch (_) {}
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> registerPushDevice({

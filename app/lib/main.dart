@@ -12,6 +12,7 @@ import 'screens/onboarding_screen.dart';
 import 'screens/settings_screen.dart';
 import 'state.dart';
 import 'theme.dart';
+import 'util.dart';
 import 'widgets.dart';
 
 void main() {
@@ -125,20 +126,25 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       body: Column(children: [
-        if (state.loading)
+        if (state.loading || state.refreshing)
           const LinearProgressIndicator(minHeight: 2)
         else if (state.usingDemo)
           StatusBanner(
             text: l.t('demoBanner'),
             color: const Color(0xFF8A5A00),
             icon: Icons.science_outlined,
+            trailing: state.loadError != null
+                ? TextButton(onPressed: () => state.load(force: true), child: Text(l.t('retry')))
+                : null,
           )
         else if (state.loadError != null)
           StatusBanner(
-            text: l.t('offlineBanner'),
+            text: state.dataSavedAt != null
+                ? l.t('offlineCachedBanner').replaceAll('{date}', formatDateTimeShort(state.dataSavedAt!))
+                : l.t('offlineBanner'),
             color: const Color(0xFFB42318),
             icon: Icons.cloud_off,
-            trailing: TextButton(onPressed: state.load, child: Text(l.t('retry'))),
+            trailing: TextButton(onPressed: () => state.load(force: true), child: Text(l.t('retry'))),
           ),
         Expanded(
           child: IndexedStack(

@@ -10,6 +10,7 @@ import { sha256 } from './auth.js';
 import { seed } from './seed.js';
 import { sendMessage } from './lib/push.js';
 import { sendJson, nowIso } from './lib/util.js';
+import { PublicCache, sendCachedJson } from './lib/httpcache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -103,7 +104,8 @@ function serveStatic(req, res, urlPath) {
   const headers = {
     'content-type': MIME[ext] || 'application/octet-stream',
     'content-length': body.length,
-    'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+    // Hochgeladene Bilder bekommen eindeutige Dateinamen und ändern sich nie: lange zwischenspeichern.
+    'cache-control': ext === '.html' ? 'no-cache' : (base === UPLOAD_DIR ? 'public, max-age=2592000, immutable' : 'public, max-age=300'),
   };
   if (ext === '.html') {
     headers['content-security-policy'] = [
@@ -116,6 +118,9 @@ function serveStatic(req, res, urlPath) {
   res.end(body);
   return true;
 }
+
+// Kurzzeit-Zwischenspeicher für /config und /locations, damit viele App-Starts kaum Datenbankarbeit erzeugen.
+const publicCache = new PublicCache();
 
 const server = http.createServer(async (req, res) => {
   const started = Date.now();
@@ -131,7 +136,8 @@ const server = http.createServer(async (req, res) => {
   if (pathname.startsWith('/api/')) {
     res.setHeader('access-control-allow-origin', '*');
     res.setHeader('access-control-allow-methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
-    res.setHeader('access-control-allow-headers', 'content-type,x-requested-with');
+    res.setHeader('access-control-allow-headers', 'content-type,x-requested-with,if-none-match');
+    res.setHeader('access-control-expose-headers', 'etag');
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
   }
 
@@ -145,6 +151,14 @@ const server = http.createServer(async (req, res) => {
     else { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Nicht gefunden'); }
     return;
   }
+
+  const cacheKey = PublicCache.isCacheable(req.method, pathname) ? `${pathname}${url.search}` : null;
+  if (cacheKey) {
+    const hit = publicCache.get(cacheKey);
+    if (hit) { sendCachedJson(req, res, hit); return; }
+  }
+  // Jede schreibende Admin-Anfrage kann öffentliche Daten ändern: danach Zwischenspeicher leeren.
+  const adminWrite = req.method !== 'GET' && req.method !== 'HEAD' && pathname.startsWith('/api/v1/admin/');
 
   const cookies = parseCookies(req.headers.cookie);
   let user = null;
@@ -179,6 +193,7 @@ const server = http.createServer(async (req, res) => {
       setCookie: v => res.appendHeader ? res.appendHeader('set-cookie', v) : res.setHeader('set-cookie', v),
     };
     const result = await match.route.handler(ctx);
+    if (adminWrite) publicCache.invalidate();
     if (res.headersSent) return;
     if (result && result.__raw !== undefined) {
       const buf = Buffer.isBuffer(result.__raw) ? result.__raw : Buffer.from(result.__raw, 'utf8');
@@ -190,8 +205,10 @@ const server = http.createServer(async (req, res) => {
       res.end(buf);
       return;
     }
+    if (cacheKey && result !== undefined) { sendCachedJson(req, res, publicCache.set(cacheKey, result)); return; }
     sendJson(res, 200, result === undefined ? { ok: true } : result);
   } catch (err) {
+    if (adminWrite) publicCache.invalidate();
     if (err instanceof HttpError) {
       sendJson(res, err.status, { error: err.code, message: err.message, ...(err.extra || {}) });
     } else {

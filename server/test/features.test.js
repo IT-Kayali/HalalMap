@@ -419,6 +419,35 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   ok(/Schlachtung/.test(slExport.text.split('\n')[0]) && /ohne Betäubung/.test(slExport.text), 'CSV-Export enthält die Schlachtung');
   for (const id of [slId, one.id, two.id]) await api(`/api/v1/admin/locations/${id}`, { method: 'DELETE', cookie });
 
+  console.log('[C] Zwischenspeicher, ETag und gzip für die App');
+  const c1 = await fetch(BASE + '/api/v1/locations?limit=500', { headers: { 'accept-encoding': 'gzip' } });
+  const c1Body = await c1.json();
+  const etag = c1.headers.get('etag');
+  ok(!!etag, 'Standortliste liefert einen ETag');
+  eq(c1.headers.get('content-encoding'), 'gzip', 'Standortliste wird komprimiert ausgeliefert');
+  ok(/max-age=60/.test(c1.headers.get('cache-control') || ''), 'Standortliste ist kurz zwischenspeicherbar', c1.headers.get('cache-control'));
+  const c2 = await fetch(BASE + '/api/v1/locations?limit=500', { headers: { 'if-none-match': etag } });
+  eq(c2.status, 304, 'unveränderte Daten: 304 ohne Inhalt');
+  eq((await c2.text()).length, 0, '304 hat keinen Inhalt');
+  const cfgA = await fetch(BASE + '/api/v1/config');
+  const cfgEtag = cfgA.headers.get('etag');
+  ok(!!cfgEtag, 'Konfiguration liefert einen ETag');
+  const cachedLoc = c1Body.locations[0];
+  const cacheRenamed = `${cachedLoc.name} (geändert)`;
+  await api(`/api/v1/admin/locations/${cachedLoc.id}`, { method: 'PATCH', cookie, body: { name: cacheRenamed } });
+  const c3 = await fetch(BASE + '/api/v1/locations?limit=500', { headers: { 'if-none-match': etag } });
+  eq(c3.status, 200, 'nach einer Admin-Änderung liefert der Server neue Daten');
+  ok((await c3.json()).locations.some(l => l.name === cacheRenamed), 'Änderung ist sofort in der öffentlichen Liste');
+  ok(c3.headers.get('etag') !== etag, 'ETag ändert sich mit den Daten');
+  const detail = await fetch(BASE + `/api/v1/locations/${cachedLoc.id}`);
+  eq((await detail.json()).location.name, cacheRenamed, 'Einzelansicht zeigt die Änderung');
+  await api(`/api/v1/admin/locations/${cachedLoc.id}`, { method: 'PATCH', cookie, body: { name: cachedLoc.name } });
+  const imgUrl = (c1Body.locations.find(l => l.images.length) || {}).images?.[0];
+  if (imgUrl && imgUrl.startsWith('/uploads/')) {
+    const img = await fetch(BASE + imgUrl);
+    ok(/immutable/.test(img.headers.get('cache-control') || ''), 'Bilder sind dauerhaft zwischenspeicherbar', img.headers.get('cache-control'));
+  }
+
   console.log(`\n=== Ergebnis: ${pass} Prüfungen bestanden, ${failures.length} fehlgeschlagen ===`);
   if (failures.length) { console.log(failures.map(f => ` - ${f}`).join('\n')); process.exitCode = 1; }
 })();

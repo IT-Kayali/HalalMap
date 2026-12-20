@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -97,7 +98,7 @@ class _AdBannerState extends State<AdBanner> {
             Expanded(
               child: Stack(children: [
                 if (resolved != null)
-                  Positioned.fill(child: Image.network(resolved, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()))
+                  Positioned.fill(child: Image(image: CachedNetworkImageProvider(resolved), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()))
                 else
                   Positioned.fill(child: Container(color: theme.colorScheme.primaryContainer)),
                 Positioned(

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
@@ -64,8 +65,8 @@ class PlaceImage extends StatelessWidget {
     if (resolved.isEmpty) return fallback;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: Image.network(
-        resolved,
+      child: Image(
+        image: CachedNetworkImageProvider(resolved),
         width: size,
         height: size,
         fit: BoxFit.cover,

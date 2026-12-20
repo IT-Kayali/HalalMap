@@ -95,6 +95,7 @@ class L {
     'dataSource': ['Datenquelle', 'Data source', 'مصدر البيانات', 'Source des données'],
     'demoData': ['Demo-Daten', 'Demo data', 'بيانات تجريبية', 'Données de démonstration'],
     'demoBanner': ['Demo-Daten – keine echten Betriebe', 'Demo data – not real businesses', 'بيانات تجريبية – ليست أماكن حقيقية', 'Données de démonstration – pas d\'établissements réels'],
+    'offlineCachedBanner': ['Offline – gespeicherte Daten vom {date}', 'Offline – saved data from {date}', 'غير متصل – بيانات محفوظة من {date}', 'Hors ligne – données enregistrées du {date}'],
     'offlineBanner': ['Keine Verbindung zum Server', 'No connection to the server', 'لا اتصال بالخادم', 'Pas de connexion au serveur'],
     'retry': ['Erneut versuchen', 'Retry', 'إعادة المحاولة', 'Réessayer'],
     'citySelect': ['Stadt wählen', 'Choose a city', 'اختر مدينة', 'Choisir une ville'],

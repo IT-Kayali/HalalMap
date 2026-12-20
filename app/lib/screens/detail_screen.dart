@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -164,8 +165,8 @@ class _DetailScreenState extends State<DetailScreen> {
                       separatorBuilder: (_, __) => const SizedBox(width: 8),
                       itemBuilder: (ctx, i) => ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.network(
-                          _resolveImage(state.serverUrl, loc.images[i]),
+                        child: Image(
+                          image: CachedNetworkImageProvider(_resolveImage(state.serverUrl, loc.images[i])),
                           width: 132,
                           height: 96,
                           fit: BoxFit.cover,
