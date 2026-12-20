@@ -55,10 +55,10 @@ const DEMO = [
   { name: 'Demo Metzgerei Helal', cat: 'metzgerei', cuisine: null, city: 'Köln', lat: 50.9403, lng: 6.9512, hours: SHOP, status: 'verified', cert: ['Schlachthof-Zertifikat (Demo)', 'Demo-Zertifizierungsstelle', 1], alcohol: null, pork: 0, desc: 'Demo-Datensatz. Fleisch und Wurst, ausschließlich halal.' },
   { name: 'Demo Bäckerei Sumeia', cat: 'baeckerei', cuisine: null, city: 'Hamburg', lat: 53.5507, lng: 9.9976, hours: BAKERY, status: 'verified', cert: null, alcohol: null, pork: null, desc: 'Demo-Datensatz. Fladenbrot, Baklava und Gebäck.' },
   { name: 'Demo Orient Markt', cat: 'lebensmittel', cuisine: null, city: 'München', lat: 48.1288, lng: 11.5701, hours: SHOP, status: 'verified', cert: null, alcohol: 1, pork: null, desc: 'Demo-Datensatz. Lebensmittel, Gewürze und Tiefkühlware. Führt auch Alkohol.' },
-  { name: 'Demo Syrisches Haus', cat: 'restaurant', cuisine: 'Syrisch', city: 'Frankfurt am Main', lat: 50.1089, lng: 8.6792, hours: WEEK_CLOSED_MON, status: 'verified', cert: ['Halal-Zertifikat (Demo)', 'Demo-Zertifizierungsstelle', 1], alcohol: 0, pork: 0, desc: 'Demo-Datensatz. Syrische Küche, Meze und Grillplatten.' },
+  { name: 'Demo Syrisches Haus', cat: 'restaurant', cuisine: 'Syrisch', city: 'Frankfurt am Main', lat: 50.1089, lng: 8.6792, hours: WEEK_CLOSED_MON, status: 'verified', cert: ['Halal-Zertifikat (Demo)', 'Demo-Prüfstelle Nord', 1], alcohol: 0, pork: 0, desc: 'Demo-Datensatz. Syrische Küche, Meze und Grillplatten.' },
   { name: 'Demo Pak Grill', cat: 'imbiss', cuisine: 'Pakistanisch', city: 'Stuttgart', lat: 48.7784, lng: 9.1800, hours: FULL_WEEK, status: 'verified', cert: null, alcohol: 0, pork: 0, desc: 'Demo-Datensatz. Currys, Biryani und Grill.' },
   { name: 'Demo Baklava Ecke', cat: 'baeckerei', cuisine: null, city: 'Düsseldorf', lat: 51.2245, lng: 6.7755, hours: BAKERY, status: 'verified', cert: null, alcohol: null, pork: null, desc: 'Demo-Datensatz. Baklava, Künefe und türkischer Kaffee.' },
-  { name: 'Demo Halal Fleischwelt', cat: 'metzgerei', cuisine: null, city: 'Dortmund', lat: 51.5149, lng: 7.4677, hours: SHOP, status: 'verified', cert: ['Metzgerei-Zertifikat (Demo)', 'Demo-Zertifizierungsstelle', 1], alcohol: null, pork: 0, desc: 'Demo-Datensatz. Halal-Fleisch, Geflügel und Lamm.' },
+  { name: 'Demo Halal Fleischwelt', cat: 'metzgerei', cuisine: null, city: 'Dortmund', lat: 51.5149, lng: 7.4677, hours: SHOP, status: 'verified', cert: ['Metzgerei-Zertifikat (Demo)', 'Demo-Prüfstelle Nord', 1], alcohol: null, pork: 0, desc: 'Demo-Datensatz. Halal-Fleisch, Geflügel und Lamm.' },
   { name: 'Demo Afghan Kitchen', cat: 'restaurant', cuisine: 'Afghanisch', city: 'Leipzig', lat: 51.3406, lng: 12.3748, hours: SPLIT, status: 'verified', cert: null, alcohol: 0, pork: 0, desc: 'Demo-Datensatz. Afghanische Küche, mittags und abends.' },
   { name: 'Demo Kebab Point Mitte', cat: 'imbiss', cuisine: 'Türkisch', city: 'Hannover', lat: 52.3744, lng: 9.7386, hours: LATE, status: 'verified', cert: null, alcohol: 0, pork: 0, desc: 'Demo-Datensatz. Kebab, Pizza und Salate.' },
   { name: 'Demo Marokkanischer Feinkost', cat: 'lebensmittel', cuisine: null, city: 'Essen', lat: 51.4571, lng: 7.0144, hours: SHOP, status: 'verified', cert: null, alcohol: 0, pork: 0, desc: 'Demo-Datensatz. Feinkost, Oliven, Gewürze, Tee.' },
@@ -66,6 +66,9 @@ const DEMO = [
   { name: 'Demo Burger Halal', cat: 'imbiss', cuisine: 'Burger', city: 'Nürnberg', lat: 49.4542, lng: 11.0773, hours: FULL_WEEK, status: 'recheck', cert: ['Halal-Zertifikat (Demo, abgelaufen)', 'Demo-Zertifizierungsstelle', 1], alcohol: 0, pork: 0, desc: 'Demo-Datensatz, Zertifikat abgelaufen, erneute Prüfung nötig. Darf in der App nicht erscheinen.' },
   { name: 'Demo Alter Imbiss', cat: 'imbiss', cuisine: 'Türkisch', city: 'Mannheim', lat: 49.4884, lng: 8.4692, hours: FULL_WEEK, status: 'disabled', cert: null, alcohol: null, pork: null, desc: 'Demo-Datensatz, deaktiviert.' },
 ];
+
+// Schlachtart der Demo-Zeilen (nur Demo, damit Filter und Detailansicht etwas zeigen).
+const DEMO_SLAUGHTER = { 'Demo Halal Grillhaus': 'unstunned', 'Demo Metzgerei Helal': 'stunned', 'Demo Syrisches Haus': 'mixed', 'Demo Halal Fleischwelt': 'unstunned', 'Demo Bäckerei Sumeia': 'no_meat', 'Demo Baklava Ecke': 'no_meat', 'Demo Pak Grill': 'unstunned' };
 
 export function seed(db, { demo = true, adminEmail = 'admin@halalmap.local', adminPassword = null, quiet = false } = {}) {
   const log = (...a) => { if (!quiet) console.log(...a); };
@@ -148,6 +151,7 @@ export function seed(db, { demo = true, adminEmail = 'admin@halalmap.local', adm
         const src = sources[id % sources.length];
         db.prepare('UPDATE locations SET source = ?, source_url = ?, cert_checked_by = ? WHERE id = ?')
           .run(src[0], src[1], d.status === 'verified' ? 'Redaktion (Demo)' : null, id);
+        if (DEMO_SLAUGHTER[d.name]) db.prepare('UPDATE locations SET slaughter_method = ? WHERE id = ?').run(DEMO_SLAUGHTER[d.name], id);
       }
       log(`Demo-Standorte angelegt: ${DEMO.length}`);
     }

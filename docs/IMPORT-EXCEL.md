@@ -17,6 +17,7 @@ Im Admin-Panel unter **Geschäfte** (oder **Standorte**) stehen vier Knöpfe: Ex
 | Pruefstatus | Prüfung ausstehend / Geprüft / Erneute Prüfung / Deaktiviert |
 | Letzte_Pruefung, Naechste_Pruefung | Datum JJJJ-MM-TT |
 | Alkohol, Schweinefleisch | ja / nein / leer = unbekannt |
+| Schlachtung | ohne Betäubung / mit Betäubung / beides / kein Fleisch / leer = unbekannt. Ein anderer Wert wird gemeldet, das Feld bleibt dann unverändert. |
 | Zertifikat, Zertifizierer, Zertifikat_Nr, Zertifikat_gueltig_bis | Zertifikatsangaben |
 | Zertifikat_geprueft_von | wer das Zertifikat geprüft hat |
 | Quelle, Quelle_URL | Herkunft der Angaben, z. B. OpenStreetMap mit Link |

@@ -266,6 +266,10 @@ class _DetailScreenState extends State<DetailScreen> {
                     value: loc.halal.servesPork == null ? l.t('unknown') : (loc.halal.servesPork! ? l.t('yes') : l.t('no')),
                     highlight: loc.halal.servesPork == false,
                   ),
+                  _DetailRow(
+                    label: l.t('slaughter'),
+                    value: loc.halal.slaughterMethod == null ? l.t('unknown') : l.t('slaughter_${loc.halal.slaughterMethod}'),
+                  ),
                 ]),
               ),
               if (_hasContact(loc)) ...[

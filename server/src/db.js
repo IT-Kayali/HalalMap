@@ -285,6 +285,8 @@ export function openDb(file) {
   ensureColumn(db, 'locations', 'source_url', 'TEXT');
   ensureColumn(db, 'locations', 'cert_checked_by', 'TEXT');
   ensureColumn(db, 'location_images', 'caption', 'TEXT');
+  // Schlachtart bei Fleisch: unstunned, stunned, mixed, no_meat; NULL = unbekannt.
+  ensureColumn(db, 'locations', 'slaughter_method', 'TEXT');
   migrateReportsToTickets(db);
   migrateSecretsOutOfSettings(db, file);
   try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_push_delivery_location ON push_deliveries (location_id, device_id) WHERE location_id IS NOT NULL'); } catch { /* bestand */ }

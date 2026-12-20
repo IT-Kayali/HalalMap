@@ -1,3 +1,10 @@
+## 1.6.0 – 20.12.2026
+
+- Neue Angabe **Schlachtung** je Standort: ohne Betäubung, mit Betäubung, beides im Angebot, kein Fleisch oder unbekannt. Im Admin-Editor auswählbar, in CSV/Excel als Spalte `Schlachtung` im- und exportierbar (unbekannte Werte werden im Import-Bericht genannt).
+- Öffentliche API: `halal.slaughterMethod` im Standort, Filter `slaughter=unstunned` und `issuer=<Zertifizierungsstelle>` (nur öffentliche Zertifikate).
+- App: Detailansicht zeigt die Schlachtung; Filter „Nur ohne Betäubung geschlachtet“ und Auswahl „Zertifiziert von“ mit allen Stellen aus den geladenen Daten. Texte in DE/EN/AR/FR.
+- Demo-Daten zeigen Beispiele für alle Schlachtarten und eine zweite Demo-Prüfstelle.
+
 ## 1.5.2 – 20.12.2026 (App)
 
 - Server-Adresse kommt jetzt aus dem Build (`--dart-define=API_BASE_URL=…`). Vorher konnte eine normale Release-App gar keinen Server erreichen und zeigte nur Demo-Daten. In GitHub Actions kommt der Wert aus der Repository-Variable `API_BASE_URL`; der Release-Build bricht ohne sie ab.

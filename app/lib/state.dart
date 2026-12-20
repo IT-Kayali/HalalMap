@@ -95,6 +95,8 @@ class AppState extends ChangeNotifier {
   bool certifiedOnly = false;
   bool noAlcoholOnly = false;
   bool noPorkOnly = false;
+  bool unstunnedOnly = false;
+  String? issuerFilter;
   String query = '';
   String sort = 'distance';
 
@@ -525,6 +527,8 @@ class AppState extends ChangeNotifier {
         noAlcoholOnly = !noAlcoholOnly;
       case 'noPork':
         noPorkOnly = !noPorkOnly;
+      case 'unstunned':
+        unstunnedOnly = !unstunnedOnly;
     }
     notifyListeners();
   }
@@ -535,6 +539,8 @@ class AppState extends ChangeNotifier {
     certifiedOnly = false;
     noAlcoholOnly = false;
     noPorkOnly = false;
+    unstunnedOnly = false;
+    issuerFilter = null;
     radiusKm = null;
     query = '';
     _prefs?.remove('radius');
@@ -542,7 +548,30 @@ class AppState extends ChangeNotifier {
   }
 
   bool get hasActiveFilters =>
-      categoryFilter.isNotEmpty || openNowOnly || certifiedOnly || noAlcoholOnly || noPorkOnly || radiusKm != null || query.isNotEmpty;
+      categoryFilter.isNotEmpty ||
+      openNowOnly ||
+      certifiedOnly ||
+      noAlcoholOnly ||
+      noPorkOnly ||
+      unstunnedOnly ||
+      issuerFilter != null ||
+      radiusKm != null ||
+      query.isNotEmpty;
+
+  /// Zertifizierungsstellen der geladenen Standorte, alphabetisch, für den Filter.
+  List<String> get issuers {
+    final set = <String>{};
+    for (final loc in all) {
+      final issuer = loc.halal.issuer;
+      if (issuer != null) set.add(issuer);
+    }
+    return set.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  void setIssuerFilter(String? issuer) {
+    issuerFilter = issuer;
+    notifyListeners();
+  }
 
   List<AppLocation> get visible {
     final q = query.trim().toLowerCase();
@@ -552,6 +581,8 @@ class AppState extends ChangeNotifier {
       if (certifiedOnly && (loc.halal.certificate == null || loc.halal.certificate!.isEmpty)) return false;
       if (noAlcoholOnly && loc.halal.servesAlcohol != false) return false;
       if (noPorkOnly && loc.halal.servesPork != false) return false;
+      if (unstunnedOnly && loc.halal.slaughterMethod != 'unstunned') return false;
+      if (issuerFilter != null && loc.halal.issuer != issuerFilter) return false;
       if (radiusKm != null && loc.distanceKm != null && loc.distanceKm! > radiusKm!) return false;
       if (selectedCity != null && loc.city != selectedCity) return false;
       if (q.isNotEmpty) {

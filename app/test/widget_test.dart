@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:halalmap_app/ad_popup.dart';
 import 'package:halalmap_app/l10n.dart';
 import 'package:halalmap_app/report.dart';
+import 'package:halalmap_app/sheets.dart';
 import 'dart:math' as math;
 
 import 'package:halalmap_app/state.dart';
@@ -386,6 +387,95 @@ void main() {
       await tester.tap(find.text('Meldung senden'));
       await tester.pumpAndSettle();
       expect(find.text('Bitte kurz beschreiben (mindestens 5 Zeichen).'), findsOneWidget);
+    });
+  });
+
+  group('Schlachtung und Zertifizierungsstelle', () {
+    AppLocation loc(int id, {String? slaughter, String? issuer}) => AppLocation.fromJson({
+          'id': id,
+          'name': 'Ort $id',
+          'category': 'metzgerei',
+          'categoryName': {'de': 'Metzgerei', 'en': 'Butcher', 'ar': 'ملحمة'},
+          'address': {'city': 'Bonn', 'country': 'DE'},
+          'lat': 50.7,
+          'lng': 7.1,
+          'openingHours': <String, dynamic>{},
+          'hasOpeningHours': false,
+          'halal': {
+            'status': 'verified',
+            'slaughterMethod': ?slaughter,
+            if (issuer != null) 'certificate': {'name': 'Zertifikat', 'issuer': issuer},
+          },
+          'images': <String>[],
+          'isDemo': false,
+        });
+
+    test('Schlachtart wird gelesen, unbekannte Werte gelten als unbekannt', () {
+      expect(loc(1, slaughter: 'unstunned').halal.slaughterMethod, 'unstunned');
+      expect(loc(2, slaughter: 'no_meat').halal.slaughterMethod, 'no_meat');
+      expect(loc(3, slaughter: 'irgendwas').halal.slaughterMethod, isNull);
+      expect(loc(4).halal.slaughterMethod, isNull);
+    });
+
+    test('Filter "ohne Betäubung" und Filter nach Zertifizierungsstelle', () {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      state.all = [
+        loc(1, slaughter: 'unstunned', issuer: 'Stelle A'),
+        loc(2, slaughter: 'stunned', issuer: 'Stelle B'),
+        loc(3, slaughter: 'mixed', issuer: 'stelle c'),
+        loc(4),
+      ];
+      expect(state.issuers, ['Stelle A', 'Stelle B', 'stelle c']);
+      state.toggleFlag('unstunned');
+      expect(state.visible.map((l) => l.id), [1]);
+      expect(state.hasActiveFilters, isTrue);
+      state.toggleFlag('unstunned');
+      state.setIssuerFilter('Stelle B');
+      expect(state.visible.map((l) => l.id), [2]);
+      state.resetFilters();
+      expect(state.issuerFilter, isNull);
+      expect(state.unstunnedOnly, isFalse);
+      expect(state.visible.length, 4);
+    });
+
+    testWidgets('Filterblatt zeigt Schalter und Zertifizierungsstellen', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      await state.setLocale('de');
+      state.all = [loc(1, slaughter: 'unstunned', issuer: 'Stelle A'), loc(2, issuer: 'Stelle B')];
+      await tester.binding.setSurfaceSize(const Size(500, 1600));
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => Center(
+              child: ElevatedButton(onPressed: () => showFilterSheet(ctx, state), child: const Text('filter')),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nur ohne Betäubung geschlachtet'), findsOneWidget);
+      expect(find.text('Zertifiziert von'), findsOneWidget);
+      await tester.tap(find.text('Stelle B'));
+      await tester.pumpAndSettle();
+      expect(state.issuerFilter, 'Stelle B');
+      await tester.tap(find.text('Nur ohne Betäubung geschlachtet'));
+      await tester.pumpAndSettle();
+      expect(state.unstunnedOnly, isTrue);
+      expect(state.visible, isEmpty);
+      await tester.binding.setSurfaceSize(null);
+    });
+
+    test('Texte zur Schlachtung gibt es in allen Sprachen', () {
+      const keys = ['slaughter', 'slaughter_unstunned', 'slaughter_stunned', 'slaughter_mixed', 'slaughter_no_meat', 'filterUnstunned', 'filterIssuer', 'filterIssuerAll'];
+      for (final lang in L.supported) {
+        for (final k in keys) {
+          expect(L(lang).t(k), isNot(k), reason: '$lang/$k fehlt');
+          expect(L(lang).t(k), isNotEmpty);
+        }
+      }
     });
   });
 }
