@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
+import 'push_service.dart';
+
 import 'models.dart';
 
 class ApiException implements Exception {
@@ -120,7 +122,7 @@ class ApiClient {
       headers: {'content-type': 'application/json'},
       body: jsonEncode({
         'token': token,
-        'platform': 'android',
+        'platform': PushService.platform,
         'language': language,
         if (radiusKm != null) 'radiusKm': radiusKm,
         if (city != null) 'city': city,
@@ -142,7 +144,7 @@ class ApiClient {
     double? lng,
   }) async {
     if (!hasServer) return;
-    await _client.put(
+    final res = await _client.put(
       _uri('/api/v1/push/devices/preferences'),
       headers: {'content-type': 'application/json'},
       body: jsonEncode({
@@ -155,15 +157,17 @@ class ApiClient {
         if (lng != null) 'lng': lng,
       }),
     ).timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) throw ApiException('HTTP ${res.statusCode}');
   }
 
   Future<void> deletePushDevice(String token) async {
     if (!hasServer) return;
-    await _client.delete(
+    final res = await _client.delete(
       _uri('/api/v1/push/devices'),
       headers: {'content-type': 'application/json'},
       body: jsonEncode({'token': token}),
     ).timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) throw ApiException('HTTP ${res.statusCode}');
   }
 
   /// Meldung aus der App als Ticket: geschlossen, Änderung, neu eröffnet oder hinzufügen.

@@ -193,10 +193,36 @@ void main() {
   });
 
   group('Server-Adresse', () {
-    test('ohne Entwickler-Flag ist die Adresse gesperrt und gespeicherte Werte werden ignoriert', () {
+    test('ohne Entwickler-Flag werden gespeicherte Werte ignoriert', () {
       expect(AppState.devServerOverrideEnabled, isFalse);
-      expect(AppState.resolveServerUrl('https://alt.example.org'), '');
-      expect(AppState.resolveServerUrl(null), '');
+      expect(AppState.resolveServerUrl('https://alt.example.org'), AppState.defaultServerUrl);
+      expect(AppState.resolveServerUrl(null), AppState.defaultServerUrl);
+    });
+
+    test('normale Builds nutzen die Adresse aus API_BASE_URL', () {
+      expect(AppState.resolveServerUrl('https://alt.example.org', overrideEnabled: false, buildUrl: 'https://api.halalmap.de'), 'https://api.halalmap.de');
+      expect(AppState.resolveServerUrl(null, overrideEnabled: false, buildUrl: ' https://api.halalmap.de '), 'https://api.halalmap.de');
+    });
+
+    test('Entwickler-Build: gespeicherte Adresse gilt, leer heißt Demo-Daten', () {
+      expect(AppState.resolveServerUrl('https://test.example.org', overrideEnabled: true, buildUrl: 'https://api.halalmap.de'), 'https://test.example.org');
+      expect(AppState.resolveServerUrl(null, overrideEnabled: true, buildUrl: 'https://api.halalmap.de'), 'https://api.halalmap.de');
+      expect(AppState.resolveServerUrl('', overrideEnabled: true, buildUrl: 'https://api.halalmap.de'), '');
+    });
+  });
+
+  group('Push', () {
+    test('Standort für Push wird auf etwa 1 km gerundet', () {
+      expect(AppState.coarse(52.520008), 52.52);
+      expect(AppState.coarse(13.404954), 13.4);
+      expect(AppState.coarse(null), isNull);
+    });
+
+    test('Einwilligungstext nennt den gerundeten Standort in allen Sprachen', () {
+      expect(L('de').t('consentText'), contains('1 km'));
+      expect(L('en').t('consentText'), contains('1 km'));
+      expect(L('fr').t('consentText'), contains('1 km'));
+      expect(L('ar').t('consentText'), contains('1 كم'));
     });
   });
 

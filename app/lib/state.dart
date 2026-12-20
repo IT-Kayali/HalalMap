@@ -28,11 +28,15 @@ class AppState extends ChangeNotifier {
   /// auch in Debug-Builds.
   static const bool devServerOverrideEnabled = bool.fromEnvironment('DEV_SERVER_OVERRIDE');
 
-  /// Gespeicherte Adresse nur übernehmen, wenn der Build sie zulässt.
-  static String resolveServerUrl(String? stored) {
-    if (!devServerOverrideEnabled) return '';
-    final value = (stored ?? '').trim();
-    return value;
+  /// Server-Adresse des Builds: --dart-define=API_BASE_URL=https://api.example.de
+  /// Ohne diesen Wert arbeitet die App mit den mitgelieferten Demo-Daten.
+  static const String defaultServerUrl = String.fromEnvironment('API_BASE_URL');
+
+  /// Normale Builds nutzen immer die Adresse aus dem Build. Nur ein Entwickler-Build
+  /// (DEV_SERVER_OVERRIDE) darf eine gespeicherte Adresse verwenden; leer heißt dort Demo-Daten.
+  static String resolveServerUrl(String? stored, {bool overrideEnabled = devServerOverrideEnabled, String buildUrl = defaultServerUrl}) {
+    if (!overrideEnabled) return buildUrl.trim();
+    return (stored ?? buildUrl).trim();
   }
 
   String localeSetting = 'system';
@@ -222,7 +226,7 @@ class AppState extends ChangeNotifier {
   /// Push vorbereiten: Firebase initialisieren (nur wenn beim Build Werte übergeben wurden)
   /// und ein bereits erlaubtes Gerät beim Server anmelden.
   Future<void> initPush() async {
-    pushReady = await PushService.init();
+    pushReady = await PushService.init(onTokenRefresh: _onTokenRefresh);
     if (!pushReady) {
       notifyListeners();
       return;
@@ -260,8 +264,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> _registerDevice() async {
-    final token = await PushService.token();
+  Future<bool> _registerDevice({String? token}) async {
+    token ??= await PushService.token();
     if (token == null) {
       pushError = PushService.lastError ?? 'no_token';
       return false;
@@ -273,8 +277,8 @@ class AppState extends ChangeNotifier {
         language: languageCode,
         radiusKm: pushRadiusKm,
         city: selectedCity,
-        lat: userLat,
-        lng: userLng,
+        lat: coarse(userLat),
+        lng: coarse(userLng),
       );
       pushError = null;
       return true;
@@ -290,7 +294,10 @@ class AppState extends ChangeNotifier {
     if (pushEnabled && pushToken != null) {
       try {
         await ApiClient(serverUrl).updatePushPreferences(token: pushToken!, radiusKm: km);
-      } catch (_) {}
+      } catch (_) {
+        // Server kennt das Gerät nicht (mehr) oder war nicht erreichbar: neu anmelden.
+        await _registerDevice(token: pushToken);
+      }
     }
     notifyListeners();
   }
@@ -303,10 +310,29 @@ class AppState extends ChangeNotifier {
         radiusKm: pushRadiusKm,
         city: selectedCity,
         language: languageCode,
-        lat: userLat,
-        lng: userLng,
+        lat: coarse(userLat),
+        lng: coarse(userLng),
       );
-    } catch (_) {}
+    } catch (_) {
+      await _registerDevice(token: pushToken);
+    }
+  }
+
+  /// Für Push genügt ein ungefährer Standort: auf zwei Nachkommastellen (etwa 1 km) gerundet.
+  @visibleForTesting
+  static double? coarse(double? v) => v == null ? null : (v * 100).roundToDouble() / 100;
+
+  /// Neuen FCM-Token beim Server anmelden, den alten abmelden.
+  Future<void> _onTokenRefresh(String token) async {
+    if (!pushEnabled || token == pushToken) return;
+    final old = pushToken;
+    await _registerDevice(token: token);
+    if (old != null) {
+      try {
+        await ApiClient(serverUrl).deletePushDevice(old);
+      } catch (_) {}
+    }
+    notifyListeners();
   }
 
   Future<void> load() async {
@@ -378,8 +404,7 @@ class AppState extends ChangeNotifier {
     final event = <String, dynamic>{'type': type};
     if (locationId != null) event['locationId'] = locationId;
     if (campaignId != null) event['campaignId'] = campaignId;
-    final city = selectedCity ?? (all.isNotEmpty ? null : null);
-    unawaited(ApiClient(serverUrl).sendEvents(sessionId, [event], city: city));
+    unawaited(ApiClient(serverUrl).sendEvents(sessionId, [event], city: selectedCity));
   }
 
   List<AppLocation> _withDistances(List<AppLocation> source) {

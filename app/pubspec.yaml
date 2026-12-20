@@ -1,7 +1,7 @@
 name: halalmap_app
 description: "HalalMap – geprüfte Halal-Restaurants und Geschäfte in deiner Nähe."
 publish_to: 'none'
-version: 1.5.0+6
+version: 1.5.2+7
 
 environment:
   sdk: ^3.14.3

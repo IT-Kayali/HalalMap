@@ -1,3 +1,12 @@
+## 1.5.2 – 20.12.2026 (App)
+
+- Server-Adresse kommt jetzt aus dem Build (`--dart-define=API_BASE_URL=…`). Vorher konnte eine normale Release-App gar keinen Server erreichen und zeigte nur Demo-Daten. In GitHub Actions kommt der Wert aus der Repository-Variable `API_BASE_URL`; der Release-Build bricht ohne sie ab.
+- Android-Release wird mit dem Upload-Schlüssel aus `android/key.properties` signiert statt mit dem Debug-Schlüssel.
+- Push: Plattform wird richtig gemeldet (iOS/Android), ein erneuerter Gerätetoken wird beim Server neu angemeldet, Fehler beim Ändern oder Abmelden werden erkannt; kennt der Server das Gerät nicht mehr, meldet die App es neu an.
+- Push: Der Standort geht nur auf etwa 1 km gerundet an den Server. Einwilligungstext (DE/EN/AR/FR) und iOS-Standorttext nennen das jetzt offen.
+- Favoriten-Knopf: kein Debug-Fehler mehr durch eine Future in `setState`. Routenansicht: kein Fehler mehr, wenn sie vor der Antwort geschlossen wird.
+- iOS-Anzeigename einheitlich „HalalMap“.
+
 ## 1.5.1 – 17.12.2026 (nur Server und Admin-Panel, App bleibt 1.5.0)
 
 - Ersetzen-Modus beim Foto-Import abgesichert: Ein Laden wird nur ersetzt, wenn alle seine Dateien gültig sind. Scheitert eine Datei, bleibt der Laden samt alten Fotos unverändert, und der Bericht nennt den Grund.

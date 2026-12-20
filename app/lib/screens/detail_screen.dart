@@ -78,7 +78,10 @@ class _DetailScreenState extends State<DetailScreen> {
             IconButton(
               icon: Icon(isFav ? Icons.favorite : Icons.favorite_border),
               tooltip: isFav ? l.t('removeFavorite') : l.t('saveFavorite'),
-              onPressed: () => setState(() => state.toggleFavorite(loc)),
+              onPressed: () async {
+                await state.toggleFavorite(loc);
+                if (mounted) setState(() {});
+              },
             ),
           ],
           flexibleSpace: FlexibleSpaceBar(
@@ -130,7 +133,10 @@ class _DetailScreenState extends State<DetailScreen> {
                     builder: (_) => RouteScreen(state: state, location: loc),
                   ));
                 },
-                onFavorite: () => setState(() => state.toggleFavorite(loc)),
+                onFavorite: () async {
+                  await state.toggleFavorite(loc);
+                  if (mounted) setState(() {});
+                },
                 isFavorite: isFav,
                 onCall: loc.phone != null && loc.phone!.isNotEmpty
                     ? () {
