@@ -56,6 +56,7 @@ class _RouteScreenState extends State<RouteScreen> {
       final data = await ApiClient(state.serverUrl).route(from.latitude, from.longitude, _to.latitude, _to.longitude);
       final coords = (data['geometry'] as List?) ?? const [];
       final line = coords.whereType<List>().where((c) => c.length >= 2).map((c) => LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble())).toList();
+      if (!mounted) return;
       setState(() {
         _meters = (data['distance'] as num?)?.toDouble();
         _seconds = (data['duration'] as num?)?.toDouble();
@@ -63,6 +64,7 @@ class _RouteScreenState extends State<RouteScreen> {
         _loading = false;
       });
     } catch (_) {
+      if (!mounted) return;
       setState(() {
         _error = 'failed';
         _line = [from, _to];

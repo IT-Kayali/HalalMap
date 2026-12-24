@@ -90,7 +90,13 @@ class HalalInfo {
   final bool? servesAlcohol;
   final bool? servesPork;
 
-  const HalalInfo({required this.status, this.lastCheck, this.certificate, this.servesAlcohol, this.servesPork});
+  /// Schlachtart bei Fleisch: unstunned (ohne Betäubung), stunned (mit Betäubung),
+  /// mixed (beides im Angebot), no_meat (kein Fleisch); null = unbekannt.
+  final String? slaughterMethod;
+
+  static const List<String> slaughterMethods = ['unstunned', 'stunned', 'mixed', 'no_meat'];
+
+  const HalalInfo({required this.status, this.lastCheck, this.certificate, this.servesAlcohol, this.servesPork, this.slaughterMethod});
 
   factory HalalInfo.fromJson(Map<String, dynamic> j) => HalalInfo(
         status: j['status'] as String? ?? 'pending',
@@ -98,7 +104,14 @@ class HalalInfo {
         certificate: j['certificate'] is Map<String, dynamic> ? HalalCertificate.fromJson(j['certificate'] as Map<String, dynamic>) : null,
         servesAlcohol: j['servesAlcohol'] as bool?,
         servesPork: j['servesPork'] as bool?,
+        slaughterMethod: slaughterMethods.contains(j['slaughterMethod']) ? j['slaughterMethod'] as String : null,
       );
+
+  /// Ausstellende Stelle eines öffentlichen Zertifikats, sonst null.
+  String? get issuer {
+    final value = certificate?.issuer?.trim();
+    return value == null || value.isEmpty ? null : value;
+  }
 }
 
 class AppLocation {

@@ -94,6 +94,12 @@ Future<bool> _launch(Uri uri) async {
   }
 }
 
+/// Datum und Uhrzeit kurz, z. B. 20.12. 18:40 (für "Stand von …").
+String formatDateTimeShort(DateTime t) {
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${two(t.day)}.${two(t.month)}. ${two(t.hour)}:${two(t.minute)}';
+}
+
 String formatDate(String? iso, String lang) {
   if (iso == null || iso.isEmpty) return '';
   final parsed = DateTime.tryParse(iso);

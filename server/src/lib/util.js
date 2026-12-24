@@ -39,3 +39,21 @@ export function slugify(s) {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 }
 export function todayDate() { return new Date().toISOString().slice(0, 10); }
+
+/** Schlachtart bei Fleisch. Leer = unbekannt. */
+export const SLAUGHTER_METHODS = ['unstunned', 'stunned', 'mixed', 'no_meat'];
+export const SLAUGHTER_LABEL = { unstunned: 'ohne Betäubung', stunned: 'mit Betäubung', mixed: 'beides', no_meat: 'kein Fleisch' };
+const SLAUGHTER_ALIASES = {
+  unstunned: 'unstunned', 'ohne betäubung': 'unstunned', 'ohne betaeubung': 'unstunned', ohne: 'unstunned',
+  'ohne betäubung geschächtet': 'unstunned', geschächtet: 'unstunned', geschaechtet: 'unstunned', 'without stunning': 'unstunned',
+  stunned: 'stunned', 'mit betäubung': 'stunned', 'mit betaeubung': 'stunned', mit: 'stunned', 'with stunning': 'stunned',
+  mixed: 'mixed', beides: 'mixed', gemischt: 'mixed', both: 'mixed',
+  no_meat: 'no_meat', 'kein fleisch': 'no_meat', keins: 'no_meat', 'no meat': 'no_meat', vegetarisch: 'no_meat',
+};
+/** Liefert den Schlüssel, null für leer und undefined für einen unbekannten Wert. */
+export function parseSlaughter(v) {
+  if (v === null || v === undefined) return null;
+  const key = String(v).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!key || key === 'unbekannt' || key === 'unknown') return null;
+  return SLAUGHTER_ALIASES[key];
+}

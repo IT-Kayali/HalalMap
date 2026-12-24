@@ -55,9 +55,13 @@ jobs:
 
       - name: Debug-APK bauen
         working-directory: app
+        env:
+          # Repository-Variable (Settings → Secrets and variables → Actions → Variables).
+          # Leer: die APK zeigt die Demo-Daten.
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
           set +e
-          flutter build apk --debug 2>&1 | tee /tmp/build.log
+          flutter build apk --debug --dart-define=API_BASE_URL="$API_BASE_URL" 2>&1 | tee /tmp/build.log
           code=${PIPESTATUS[0]}
           if [ $code -ne 0 ]; then
             echo "::error::flutter build apk fehlgeschlagen (Exit $code). Letzte Zeilen:"
@@ -116,7 +120,14 @@ jobs:
 
       - name: AAB bauen
         working-directory: app
-        run: flutter build appbundle --release
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "::error::Repository-Variable API_BASE_URL fehlt. Ohne sie zeigt die Release-App nur Demo-Daten."
+            exit 1
+          fi
+          flutter build appbundle --release --dart-define=API_BASE_URL="$API_BASE_URL"
 
       - name: AAB als Download bereitstellen
         uses: actions/upload-artifact@v4

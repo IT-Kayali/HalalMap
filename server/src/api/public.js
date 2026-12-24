@@ -60,6 +60,7 @@ function serializeLocation(row, ctx, origin) {
       certificate: cert,
       servesAlcohol: row.serves_alcohol === null ? null : !!row.serves_alcohol,
       servesPork: row.serves_pork === null ? null : !!row.serves_pork,
+      slaughterMethod: row.slaughter_method || null,
     },
     priceRange: row.price_range,
     source,
@@ -162,6 +163,10 @@ export function registerPublicRoutes(db) {
     if (q.certified === '1') where.push("l.cert_name IS NOT NULL AND l.cert_name <> ''");
     if (q.no_alcohol === '1') where.push('l.serves_alcohol = 0');
     if (q.no_pork === '1') where.push('l.serves_pork = 0');
+    // unstunned: nur ohne Betäubung; ohne Fleisch zählt nicht als Treffer.
+    if (q.slaughter === 'unstunned') where.push("l.slaughter_method = 'unstunned'");
+    const issuer = str(q.issuer, 200);
+    if (issuer) { where.push('l.cert_public = 1 AND l.cert_issuer = ?'); params.push(issuer); }
     const ids = String(q.ids || '').split(',').map(v => Number.parseInt(v, 10)).filter(Number.isFinite).slice(0, 200);
     if (ids.length) { where.push(`l.id IN (${ids.map(() => '?').join(',')})`); params.push(...ids); }
 

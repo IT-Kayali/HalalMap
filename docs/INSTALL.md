@@ -71,14 +71,29 @@ sudo systemctl daemon-reload && sudo systemctl enable --now halalmap
 
 ## 5. App bauen
 
+Die Server-Adresse wird beim Build festgelegt, nicht in der App:
+
 ```bash
 cd app
 flutter pub get
-flutter build apk --release          # build/app/outputs/flutter-apk/app-release.apk
-flutter build appbundle --release    # build/app/outputs/bundle/release/app-release.aab
+flutter build apk --release --dart-define=API_BASE_URL=https://api.deine-domain.de
+flutter build appbundle --release --dart-define=API_BASE_URL=https://api.deine-domain.de
 ```
 
-In der App unter **Einstellungen → Server-Adresse** die API eintragen, z. B. `https://api.deine-domain.de`. Bleibt das Feld leer, zeigt die App die mitgelieferten Demo-Daten.
+Ohne `API_BASE_URL` zeigt die App nur die mitgelieferten Demo-Daten. In GitHub Actions kommt der Wert aus der Repository-Variable `API_BASE_URL` (Settings → Secrets and variables → Actions → Variables); der Release-Build bricht ohne sie ab.
+
+Für Google Play muss das AAB mit dem eigenen Upload-Schlüssel signiert sein. Dafür `app/android/key.properties` anlegen (nicht einchecken):
+
+```
+storePassword=…
+keyPassword=…
+keyAlias=upload
+storeFile=upload-keystore.jks
+```
+
+`storeFile` ist relativ zu `app/android/app/`. Ohne diese Datei wird mit dem Debug-Schlüssel signiert, und Google Play lehnt das AAB ab. In der CI wird die Datei aus den Secrets `ANDROID_KEYSTORE_*` erzeugt.
+
+Nur zum Testen gegen einen anderen Server: mit `--dart-define=DEV_SERVER_OVERRIDE=true` bauen, dann ist unter **Einstellungen → Server-Adresse** ein eigenes Feld sichtbar.
 
 Vor einem Release: `version:` in `app/pubspec.yaml` erhöhen (`1.0.1+2`).
 

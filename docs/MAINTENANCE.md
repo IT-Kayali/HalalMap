@@ -48,8 +48,10 @@ Admin-Panel → **Kategorien** → neue Kategorie mit Schlüssel, Namen (DE/EN/A
 
 | Symptom | Ursache / Lösung |
 | --- | --- |
-| App zeigt „Demo-Daten“ | Server-Adresse leer oder Server nicht erreichbar → Einstellungen prüfen |
+| App zeigt „Demo-Daten“ | App ohne `API_BASE_URL` gebaut, oder der Server war noch nie erreichbar (sonst zeigt die App die gespeicherten Daten) |
+| App zeigt „Offline – gespeicherte Daten vom …“ | Server gerade nicht erreichbar; die App zeigt den letzten Stand. „Erneut versuchen“ fragt sofort neu |
 | Login im Admin-Panel schlägt fehl | Konto deaktiviert, Passwort falsch oder Rate-Limit (10 Versuche / 10 Minuten) |
 | Standort erscheint nicht in der App | Status nicht „geprüft“ oder Veröffentlichung nicht gesetzt |
+| Änderung im Admin erscheint in der App erst später | Gewollt: Die App fragt höchstens alle 15 Minuten nach neuen Daten (beim Start oder beim Zurückkehren in die App). Der Server selbst liefert Änderungen sofort. „Erneut versuchen“ bzw. ein Neustart nach 15 Minuten zeigt sie |
 | Karte lädt keine Kacheln | Kachel-URL in den Einstellungen prüfen, Internetverbindung |
 | „Anfrage blockiert (CSRF-Schutz)“ | Aufruf ohne Admin-Panel-Sitzung, z. B. direkt per `curl` ohne `x-requested-with`-Header |

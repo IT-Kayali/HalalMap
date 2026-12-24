@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -78,7 +79,10 @@ class _DetailScreenState extends State<DetailScreen> {
             IconButton(
               icon: Icon(isFav ? Icons.favorite : Icons.favorite_border),
               tooltip: isFav ? l.t('removeFavorite') : l.t('saveFavorite'),
-              onPressed: () => setState(() => state.toggleFavorite(loc)),
+              onPressed: () async {
+                await state.toggleFavorite(loc);
+                if (mounted) setState(() {});
+              },
             ),
           ],
           flexibleSpace: FlexibleSpaceBar(
@@ -130,7 +134,10 @@ class _DetailScreenState extends State<DetailScreen> {
                     builder: (_) => RouteScreen(state: state, location: loc),
                   ));
                 },
-                onFavorite: () => setState(() => state.toggleFavorite(loc)),
+                onFavorite: () async {
+                  await state.toggleFavorite(loc);
+                  if (mounted) setState(() {});
+                },
                 isFavorite: isFav,
                 onCall: loc.phone != null && loc.phone!.isNotEmpty
                     ? () {
@@ -158,8 +165,8 @@ class _DetailScreenState extends State<DetailScreen> {
                       separatorBuilder: (_, __) => const SizedBox(width: 8),
                       itemBuilder: (ctx, i) => ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.network(
-                          _resolveImage(state.serverUrl, loc.images[i]),
+                        child: Image(
+                          image: CachedNetworkImageProvider(_resolveImage(state.serverUrl, loc.images[i])),
                           width: 132,
                           height: 96,
                           fit: BoxFit.cover,
@@ -259,6 +266,10 @@ class _DetailScreenState extends State<DetailScreen> {
                     label: l.t('pork'),
                     value: loc.halal.servesPork == null ? l.t('unknown') : (loc.halal.servesPork! ? l.t('yes') : l.t('no')),
                     highlight: loc.halal.servesPork == false,
+                  ),
+                  _DetailRow(
+                    label: l.t('slaughter'),
+                    value: loc.halal.slaughterMethod == null ? l.t('unknown') : l.t('slaughter_${loc.halal.slaughterMethod}'),
                   ),
                 ]),
               ),

@@ -467,7 +467,7 @@ async function renderLocationEditor(id) {
     name: '', categoryId: state.categories[0] ? state.categories[0].id : null, cuisine: '', description: '', street: '', postalCode: '',
     city: '', country: 'DE', lat: 52.52, lng: 13.405, phone: '', website: '', instagram: '', facebook: '', tiktok: '',
     status: 'pending', lastCheckAt: '', nextCheckAt: '', internalNotes: '', certName: '', certIssuer: '', certNumber: '',
-    certValidUntil: '', certCheckedBy: '', certPublic: true, servesAlcohol: null, servesPork: null, priceRange: '', isDemo: false,
+    certValidUntil: '', certCheckedBy: '', certPublic: true, servesAlcohol: null, servesPork: null, slaughterMethod: '', priceRange: '', isDemo: false,
     source: '', sourceUrl: '', openingHours: [], images: [], photoCount: 0, openTickets: 0,
   };
   hoursState = (l.openingHours || []).map(h => ({ weekday: h.weekday, open: h.open, close: h.close }));
@@ -557,6 +557,7 @@ async function renderLocationEditor(id) {
             ${fieldInput('Zertifikat öffentlich zeigen', 'certPublic', triValue(l.certPublic), { type: 'select', options: [{ value: 'true', label: 'ja' }, { value: 'false', label: 'nein' }] })}
             ${fieldInput('Alkohol im Angebot', 'servesAlcohol', triValue(l.servesAlcohol), { type: 'select', options: [{ value: '', label: 'unbekannt' }, { value: 'false', label: 'nein' }, { value: 'true', label: 'ja' }] })}
             ${fieldInput('Schweinefleisch im Angebot', 'servesPork', triValue(l.servesPork), { type: 'select', options: [{ value: '', label: 'unbekannt' }, { value: 'false', label: 'nein' }, { value: 'true', label: 'ja' }] })}
+            ${fieldInput('Schlachtung (Fleisch)', 'slaughterMethod', l.slaughterMethod || '', { type: 'select', options: [{ value: '', label: 'unbekannt' }, { value: 'unstunned', label: 'ohne Betäubung' }, { value: 'stunned', label: 'mit Betäubung' }, { value: 'mixed', label: 'beides im Angebot' }, { value: 'no_meat', label: 'kein Fleisch' }] })}
             ${fieldInput('Demo-Datensatz', 'isDemo', triValue(!!l.isDemo), { type: 'select', options: [{ value: 'false', label: 'nein' }, { value: 'true', label: 'ja' }] })}
             ${fieldInput('Interne Notizen (nicht öffentlich)', 'internalNotes', l.internalNotes, { type: 'textarea', rows: 6 })}
           </div>
@@ -632,7 +633,7 @@ function collectLocation() {
     certName: get('certName'), certIssuer: get('certIssuer'), certNumber: get('certNumber'),
     certValidUntil: get('certValidUntil'), certPublic: get('certPublic') === 'true',
     certCheckedBy: get('certCheckedBy'), source: get('source'), sourceUrl: get('sourceUrl'),
-    servesAlcohol: tri(get('servesAlcohol')), servesPork: tri(get('servesPork')),
+    servesAlcohol: tri(get('servesAlcohol')), servesPork: tri(get('servesPork')), slaughterMethod: get('slaughterMethod') || null,
     isDemo: get('isDemo') === 'true', internalNotes: get('internalNotes'),
     openingHours: hoursState.map(h => ({ weekday: h.weekday, open: h.open, close: h.close })),
   };

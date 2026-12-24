@@ -377,6 +377,77 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const afterClean = (await api(`/api/v1/admin/locations/${safeLoc.id}`, { cookie })).json.location;
   eq(afterClean.images.length, 1, 'nach dem Ersetzen bleibt ein Foto');
 
+  console.log('[S] Schlachtung und Zertifizierungsstelle');
+  const slCreate = await api('/api/v1/admin/locations', { method: 'POST', cookie, body: {
+    name: 'Schlachtung Testmetzger', categoryId: 1, city: 'Bonn', lat: 50.731, lng: 7.101,
+    slaughterMethod: 'unstunned', certName: 'Halal-Zertifikat', certIssuer: 'Teststelle Schlachtung e.V.', certPublic: true,
+  } });
+  eq(slCreate.status, 200, 'Standort mit Schlachtart anlegen');
+  const slId = slCreate.json.location.id;
+  eq(slCreate.json.location.slaughterMethod, 'unstunned', 'Admin liefert die Schlachtart zurück');
+  const slBad = await api(`/api/v1/admin/locations/${slId}`, { method: 'PATCH', cookie, body: { slaughterMethod: 'irgendwas' } });
+  eq(slBad.status, 400, 'unbekannte Schlachtart wird abgelehnt');
+  ok(slBad.json && slBad.json.fields && slBad.json.fields.slaughterMethod, 'Fehler nennt das Feld', slBad.json);
+  await api(`/api/v1/admin/locations/${slId}`, { method: 'PATCH', cookie, body: { status: 'verified' } });
+  const slPublic = await api(`/api/v1/locations/${slId}`);
+  eq(slPublic.json.location.halal.slaughterMethod, 'unstunned', 'öffentliche API liefert die Schlachtart');
+  const slFilter = await api('/api/v1/locations?slaughter=unstunned&limit=500');
+  ok(slFilter.json.locations.some(l => l.id === slId), 'Filter "ohne Betäubung" findet den Standort');
+  ok(slFilter.json.locations.every(l => l.halal.slaughterMethod === 'unstunned'), 'Filter liefert nur Standorte ohne Betäubung');
+  const issuerFilter = await api(`/api/v1/locations?issuer=${encodeURIComponent('Teststelle Schlachtung e.V.')}`);
+  ok(issuerFilter.json.locations.length === 1 && issuerFilter.json.locations[0].id === slId, 'Filter nach Zertifizierungsstelle', issuerFilter.json.locations.map(l => l.id));
+  await api(`/api/v1/admin/locations/${slId}`, { method: 'PATCH', cookie, body: { certPublic: false } });
+  const issuerHidden = await api(`/api/v1/locations?issuer=${encodeURIComponent('Teststelle Schlachtung e.V.')}`);
+  eq(issuerHidden.json.locations.length, 0, 'internes Zertifikat ist nicht über den Filter auffindbar');
+  await api(`/api/v1/admin/locations/${slId}`, { method: 'PATCH', cookie, body: { slaughterMethod: 'stunned' } });
+  const slAfter = await api('/api/v1/locations?slaughter=unstunned&limit=500');
+  ok(!slAfter.json.locations.some(l => l.id === slId), 'nach Änderung auf "mit Betäubung" nicht mehr im Filter');
+  const slClear = await api(`/api/v1/admin/locations/${slId}`, { method: 'PATCH', cookie, body: { slaughterMethod: '' } });
+  eq(slClear.json.location.slaughterMethod, null, 'leere Angabe setzt auf unbekannt zurück');
+  const slCsv = 'Name;Kategorie;Stadt;Breitengrad;Laengengrad;Pruefstatus;Schlachtung\n'
+    + 'Schlachtung Import Eins;restaurant;Bonn;50.7321;7.1022;Prüfung ausstehend;ohne Betäubung\n'
+    + 'Schlachtung Import Zwei;restaurant;Bonn;50.7331;7.1033;Prüfung ausstehend;quatsch\n';
+  const slImp = await api('/api/v1/admin/locations/import', { method: 'POST', cookie, body: { csv: slCsv } });
+  eq(slImp.json.created, 2, 'CSV-Import mit Spalte Schlachtung legt Standorte an', slImp.json);
+  ok((slImp.json.errors || []).some(e => /Schlachtung "quatsch" unbekannt/.test(e)), 'Import meldet unbekannte Schlachtart', slImp.json.errors);
+  const slImported = await api('/api/v1/admin/locations?q=Schlachtung%20Import', { cookie });
+  const one = slImported.json.items.find(i => i.name === 'Schlachtung Import Eins');
+  const two = slImported.json.items.find(i => i.name === 'Schlachtung Import Zwei');
+  eq((await api(`/api/v1/admin/locations/${one.id}`, { cookie })).json.location.slaughterMethod, 'unstunned', 'Import übernimmt "ohne Betäubung"');
+  eq((await api(`/api/v1/admin/locations/${two.id}`, { cookie })).json.location.slaughterMethod, null, 'unbekannter Wert bleibt leer');
+  const slExport = await api('/api/v1/admin/locations/export.csv?q=Schlachtung%20Import', { cookie });
+  ok(/Schlachtung/.test(slExport.text.split('\n')[0]) && /ohne Betäubung/.test(slExport.text), 'CSV-Export enthält die Schlachtung');
+  for (const id of [slId, one.id, two.id]) await api(`/api/v1/admin/locations/${id}`, { method: 'DELETE', cookie });
+
+  console.log('[C] Zwischenspeicher, ETag und gzip für die App');
+  const c1 = await fetch(BASE + '/api/v1/locations?limit=500', { headers: { 'accept-encoding': 'gzip' } });
+  const c1Body = await c1.json();
+  const etag = c1.headers.get('etag');
+  ok(!!etag, 'Standortliste liefert einen ETag');
+  eq(c1.headers.get('content-encoding'), 'gzip', 'Standortliste wird komprimiert ausgeliefert');
+  ok(/max-age=60/.test(c1.headers.get('cache-control') || ''), 'Standortliste ist kurz zwischenspeicherbar', c1.headers.get('cache-control'));
+  const c2 = await fetch(BASE + '/api/v1/locations?limit=500', { headers: { 'if-none-match': etag } });
+  eq(c2.status, 304, 'unveränderte Daten: 304 ohne Inhalt');
+  eq((await c2.text()).length, 0, '304 hat keinen Inhalt');
+  const cfgA = await fetch(BASE + '/api/v1/config');
+  const cfgEtag = cfgA.headers.get('etag');
+  ok(!!cfgEtag, 'Konfiguration liefert einen ETag');
+  const cachedLoc = c1Body.locations[0];
+  const cacheRenamed = `${cachedLoc.name} (geändert)`;
+  await api(`/api/v1/admin/locations/${cachedLoc.id}`, { method: 'PATCH', cookie, body: { name: cacheRenamed } });
+  const c3 = await fetch(BASE + '/api/v1/locations?limit=500', { headers: { 'if-none-match': etag } });
+  eq(c3.status, 200, 'nach einer Admin-Änderung liefert der Server neue Daten');
+  ok((await c3.json()).locations.some(l => l.name === cacheRenamed), 'Änderung ist sofort in der öffentlichen Liste');
+  ok(c3.headers.get('etag') !== etag, 'ETag ändert sich mit den Daten');
+  const detail = await fetch(BASE + `/api/v1/locations/${cachedLoc.id}`);
+  eq((await detail.json()).location.name, cacheRenamed, 'Einzelansicht zeigt die Änderung');
+  await api(`/api/v1/admin/locations/${cachedLoc.id}`, { method: 'PATCH', cookie, body: { name: cachedLoc.name } });
+  const imgUrl = (c1Body.locations.find(l => l.images.length) || {}).images?.[0];
+  if (imgUrl && imgUrl.startsWith('/uploads/')) {
+    const img = await fetch(BASE + imgUrl);
+    ok(/immutable/.test(img.headers.get('cache-control') || ''), 'Bilder sind dauerhaft zwischenspeicherbar', img.headers.get('cache-control'));
+  }
+
   console.log(`\n=== Ergebnis: ${pass} Prüfungen bestanden, ${failures.length} fehlgeschlagen ===`);
   if (failures.length) { console.log(failures.map(f => ` - ${f}`).join('\n')); process.exitCode = 1; }
 })();

@@ -76,10 +76,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
               LocationCard(
                 location: loc,
                 state: state,
-                onFavorite: () => setState(() => state.toggleFavorite(loc)),
+                onFavorite: () async {
+                  await state.toggleFavorite(loc);
+                  if (mounted) setState(() {});
+                },
                 onTap: () async {
                   await Navigator.of(context).push(MaterialPageRoute(builder: (_) => DetailScreen(locationId: loc.id, initial: loc)));
-                  setState(() {});
+                  if (mounted) setState(() {});
                 },
               ),
               Padding(

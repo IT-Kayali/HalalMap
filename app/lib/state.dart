@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'data_cache.dart';
 import 'push_service.dart';
 import 'l10n.dart';
 import 'models.dart';
@@ -20,19 +21,24 @@ class AppStateScope extends InheritedNotifier<AppState> {
   }
 }
 
-class AppState extends ChangeNotifier {
+class AppState extends ChangeNotifier with WidgetsBindingObserver {
   SharedPreferences? _prefs;
+  bool _observing = false;
 
   /// Nur wenn der Build ausdrücklich mit --dart-define=DEV_SERVER_OVERRIDE=true
   /// gebaut wurde, ist die Server-Adresse sichtbar und wirksam. Standard: aus,
   /// auch in Debug-Builds.
   static const bool devServerOverrideEnabled = bool.fromEnvironment('DEV_SERVER_OVERRIDE');
 
-  /// Gespeicherte Adresse nur übernehmen, wenn der Build sie zulässt.
-  static String resolveServerUrl(String? stored) {
-    if (!devServerOverrideEnabled) return '';
-    final value = (stored ?? '').trim();
-    return value;
+  /// Server-Adresse des Builds: --dart-define=API_BASE_URL=https://api.example.de
+  /// Ohne diesen Wert arbeitet die App mit den mitgelieferten Demo-Daten.
+  static const String defaultServerUrl = String.fromEnvironment('API_BASE_URL');
+
+  /// Normale Builds nutzen immer die Adresse aus dem Build. Nur ein Entwickler-Build
+  /// (DEV_SERVER_OVERRIDE) darf eine gespeicherte Adresse verwenden; leer heißt dort Demo-Daten.
+  static String resolveServerUrl(String? stored, {bool overrideEnabled = devServerOverrideEnabled, String buildUrl = defaultServerUrl}) {
+    if (!overrideEnabled) return buildUrl.trim();
+    return (stored ?? buildUrl).trim();
   }
 
   String localeSetting = 'system';
@@ -58,9 +64,22 @@ class AppState extends ChangeNotifier {
   }
   List<Category> categories = [];
   List<CityInfo> cities = [];
+  /// Nur beim allerersten Laden ohne gespeicherte Daten true (Ladebildschirm).
   bool loading = true;
+
+  /// Abgleich mit dem Server läuft im Hintergrund, die App ist schon bedienbar.
+  bool refreshing = false;
   bool usingDemo = true;
   String? loadError;
+
+  /// Stand der angezeigten Serverdaten (für den Hinweis "Stand von …" ohne Netz).
+  DateTime? dataSavedAt;
+
+  /// Ereignisse für die Statistik werden gesammelt und gebündelt gesendet.
+  final List<Map<String, dynamic>> _pendingEvents = [];
+  Timer? _eventTimer;
+  static const int _eventBatchSize = 25;
+  static const Duration _eventFlushDelay = Duration(seconds: 30);
 
   String sessionId = '';
   bool pushEnabled = false;
@@ -91,6 +110,8 @@ class AppState extends ChangeNotifier {
   bool certifiedOnly = false;
   bool noAlcoholOnly = false;
   bool noPorkOnly = false;
+  bool unstunnedOnly = false;
+  String? issuerFilter;
   String query = '';
   String sort = 'distance';
 
@@ -146,10 +167,14 @@ class AppState extends ChangeNotifier {
         });
       } catch (_) {}
     }
+    if (!_observing) {
+      WidgetsBinding.instance.addObserver(this);
+      _observing = true;
+    }
     await load();
     unawaited(initPush());
-    // Aktive Nutzung nur mit Zustimmung: eine Zeile pro Tag, ohne Standort.
-    if (analyticsAllowed) unawaited(ApiClient(serverUrl).ping(sessionId, languageCode));
+    // Aktive Nutzung nur mit Zustimmung: höchstens einmal pro Tag, ohne Standort.
+    if (analyticsAllowed) unawaited(_pingOncePerDay());
     // Nur wenn der Standort bereits erlaubt ist: leise zentrieren, kein Systemdialog.
     if (onboarded) unawaited(autoLocate());
   }
@@ -222,7 +247,7 @@ class AppState extends ChangeNotifier {
   /// Push vorbereiten: Firebase initialisieren (nur wenn beim Build Werte übergeben wurden)
   /// und ein bereits erlaubtes Gerät beim Server anmelden.
   Future<void> initPush() async {
-    pushReady = await PushService.init();
+    pushReady = await PushService.init(onTokenRefresh: _onTokenRefresh);
     if (!pushReady) {
       notifyListeners();
       return;
@@ -260,8 +285,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> _registerDevice() async {
-    final token = await PushService.token();
+  Future<bool> _registerDevice({String? token}) async {
+    token ??= await PushService.token();
     if (token == null) {
       pushError = PushService.lastError ?? 'no_token';
       return false;
@@ -273,8 +298,8 @@ class AppState extends ChangeNotifier {
         language: languageCode,
         radiusKm: pushRadiusKm,
         city: selectedCity,
-        lat: userLat,
-        lng: userLng,
+        lat: coarse(userLat),
+        lng: coarse(userLng),
       );
       pushError = null;
       return true;
@@ -290,7 +315,10 @@ class AppState extends ChangeNotifier {
     if (pushEnabled && pushToken != null) {
       try {
         await ApiClient(serverUrl).updatePushPreferences(token: pushToken!, radiusKm: km);
-      } catch (_) {}
+      } catch (_) {
+        // Server kennt das Gerät nicht (mehr) oder war nicht erreichbar: neu anmelden.
+        await _registerDevice(token: pushToken);
+      }
     }
     notifyListeners();
   }
@@ -303,41 +331,151 @@ class AppState extends ChangeNotifier {
         radiusKm: pushRadiusKm,
         city: selectedCity,
         language: languageCode,
-        lat: userLat,
-        lng: userLng,
+        lat: coarse(userLat),
+        lng: coarse(userLng),
       );
-    } catch (_) {}
+    } catch (_) {
+      await _registerDevice(token: pushToken);
+    }
   }
 
-  Future<void> load() async {
-    loading = true;
-    loadError = null;
-    notifyListeners();
-    final api = ApiClient(serverUrl);
-    try {
-      if (api.hasServer) {
-        final cfg = await api.config();
-        final locations = await api.locations();
-        config = cfg;
-        all = _withDistances(locations);
-        usingDemo = false;
-      } else {
-        throw ApiException('demo');
-      }
-    } catch (e) {
-      final demo = await ApiClient.demoData();
-      config = demo.config;
-      all = _withDistances(demo.locations);
-      usingDemo = true;
-      loadError = serverUrl.trim().isEmpty ? null : e.toString();
+  /// Für Push genügt ein ungefährer Standort: auf zwei Nachkommastellen (etwa 1 km) gerundet.
+  @visibleForTesting
+  static double? coarse(double? v) => v == null ? null : (v * 100).roundToDouble() / 100;
+
+  /// Neuen FCM-Token beim Server anmelden, den alten abmelden.
+  Future<void> _onTokenRefresh(String token) async {
+    if (!pushEnabled || token == pushToken) return;
+    final old = pushToken;
+    await _registerDevice(token: token);
+    if (old != null) {
+      try {
+        await ApiClient(serverUrl).deletePushDevice(old);
+      } catch (_) {}
     }
+    notifyListeners();
+  }
+
+  /// Lädt Konfiguration und Standorte.
+  ///
+  /// 1. Gespeicherte Daten werden sofort angezeigt (auch ohne Netz).
+  /// 2. Sind sie jünger als [DataCache.maxAge], wird der Server gar nicht gefragt.
+  /// 3. Sonst fragt die App mit ETag; ohne Änderung antwortet der Server mit 304.
+  /// [force] fragt den Server immer (z. B. "Erneut versuchen").
+  Future<void> load({bool force = false}) async {
+    loadError = null;
+    final api = ApiClient(serverUrl);
+    if (!api.hasServer) {
+      await _applyDemo();
+      return;
+    }
+    final store = DataCache(_prefs);
+    final cached = store.read(serverUrl.trim());
+    if (cached != null && usingDemo) {
+      _applyData(cached.config, cached.locations);
+      usingDemo = false;
+      dataSavedAt = cached.savedAt;
+    }
+    if (cached != null && !force && cached.isFresh(DateTime.now())) {
+      loading = false;
+      notifyListeners();
+      unawaited(loadAds());
+      return;
+    }
+    if (usingDemo) {
+      loading = true;
+    } else {
+      loading = false;
+      refreshing = true;
+    }
+    notifyListeners();
+    try {
+      final cfg = await api.getConditional('/api/v1/config', etag: cached?.configEtag);
+      final locs = await api.getConditional('/api/v1/locations', query: {'limit': '500'}, etag: cached?.locationsEtag);
+      if ((cfg.notModified || locs.notModified) && cached == null) throw ApiException('304 ohne gespeicherte Daten');
+      final config = cfg.notModified ? cached!.config : cfg.data!;
+      final locations = locs.notModified
+          ? cached!.locations
+          : ((locs.data!['locations'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+      if (!(cfg.notModified && locs.notModified)) _applyData(config, locations);
+      usingDemo = false;
+      dataSavedAt = DateTime.now();
+      await store.write(CachedData(
+        server: serverUrl.trim(),
+        savedAt: dataSavedAt!,
+        config: config,
+        locations: locations,
+        configEtag: cfg.etag,
+        locationsEtag: locs.etag,
+      ));
+    } catch (e) {
+      loadError = e.toString();
+      // Ohne gespeicherte Daten bleibt als Rückfall nur die Demo.
+      if (usingDemo) await _applyDemo(error: loadError);
+    }
+    loading = false;
+    refreshing = false;
+    notifyListeners();
+    unawaited(loadAds());
+  }
+
+  Future<void> _applyDemo({String? error}) async {
+    final demo = await ApiClient.demoData();
+    config = demo.config;
+    all = _withDistances(demo.locations);
+    _applyLookups();
+    usingDemo = true;
+    dataSavedAt = null;
+    loadError = error;
+    loading = false;
+    refreshing = false;
+    notifyListeners();
+    unawaited(loadAds());
+  }
+
+  void _applyData(Map<String, dynamic> cfg, List<Map<String, dynamic>> locations) {
+    config = cfg;
+    all = _withDistances(locations.map(AppLocation.fromJson).toList());
+    _applyLookups();
+  }
+
+  void _applyLookups() {
     final rawCategories = (config['categories'] as List?) ?? const [];
     categories = rawCategories.whereType<Map<String, dynamic>>().map(Category.fromJson).toList();
     final rawCities = (config['cities'] as List?) ?? const [];
     cities = rawCities.whereType<Map<String, dynamic>>().map(CityInfo.fromJson).toList();
-    loading = false;
-    notifyListeners();
-    unawaited(loadAds());
+  }
+
+  /// Sind die angezeigten Serverdaten noch frisch genug, um Einzelabrufe zu sparen?
+  bool get _dataFresh => !usingDemo && dataSavedAt != null && DateTime.now().difference(dataSavedAt!) < DataCache.maxAge;
+
+  Future<void> _pingOncePerDay() async {
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    if (_prefs?.getString('lastPingDay') == today) return;
+    await ApiClient(serverUrl).ping(sessionId, languageCode);
+    await _prefs?.setString('lastPingDay', today);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        unawaited(flushEvents());
+      case AppLifecycleState.resumed:
+        // Lange im Hintergrund: Daten im Hintergrund abgleichen (ETag, meist 304).
+        if (!loading && !refreshing && !_dataFresh && ApiClient(serverUrl).hasServer) unawaited(load());
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_observing) WidgetsBinding.instance.removeObserver(this);
+    _eventTimer?.cancel();
+    super.dispose();
   }
 
   /// Werbung passend zu Stadt oder Position laden. Ohne passende Kampagne bleibt die Liste leer
@@ -378,8 +516,31 @@ class AppState extends ChangeNotifier {
     final event = <String, dynamic>{'type': type};
     if (locationId != null) event['locationId'] = locationId;
     if (campaignId != null) event['campaignId'] = campaignId;
-    final city = selectedCity ?? (all.isNotEmpty ? null : null);
-    unawaited(ApiClient(serverUrl).sendEvents(sessionId, [event], city: city));
+    _pendingEvents.add(event);
+    if (_pendingEvents.length >= _eventBatchSize) {
+      unawaited(flushEvents());
+    } else {
+      _eventTimer ??= Timer(_eventFlushDelay, () => unawaited(flushEvents()));
+    }
+  }
+
+  /// Zahl der noch nicht gesendeten Ereignisse (für Tests).
+  @visibleForTesting
+  int get pendingEventCount => _pendingEvents.length;
+
+  /// Sendet alle gesammelten Ereignisse in einer Anfrage. Klappt das nicht,
+  /// bleiben sie für den nächsten Versuch liegen (höchstens 120, wie der Server annimmt).
+  Future<void> flushEvents() async {
+    _eventTimer?.cancel();
+    _eventTimer = null;
+    if (_pendingEvents.isEmpty) return;
+    final batch = List<Map<String, dynamic>>.of(_pendingEvents);
+    _pendingEvents.clear();
+    final ok = await ApiClient(serverUrl).sendEvents(sessionId, batch, city: selectedCity);
+    if (!ok) {
+      _pendingEvents.insertAll(0, batch);
+      if (_pendingEvents.length > 120) _pendingEvents.removeRange(0, _pendingEvents.length - 120);
+    }
   }
 
   List<AppLocation> _withDistances(List<AppLocation> source) {
@@ -457,7 +618,8 @@ class AppState extends ChangeNotifier {
     if (!devServerOverrideEnabled) return;
     serverUrl = value.trim();
     await _prefs?.setString('serverUrl', serverUrl);
-    await load();
+    usingDemo = true;
+    await load(force: true);
     unawaited(initPush());
   }
 
@@ -500,6 +662,8 @@ class AppState extends ChangeNotifier {
         noAlcoholOnly = !noAlcoholOnly;
       case 'noPork':
         noPorkOnly = !noPorkOnly;
+      case 'unstunned':
+        unstunnedOnly = !unstunnedOnly;
     }
     notifyListeners();
   }
@@ -510,6 +674,8 @@ class AppState extends ChangeNotifier {
     certifiedOnly = false;
     noAlcoholOnly = false;
     noPorkOnly = false;
+    unstunnedOnly = false;
+    issuerFilter = null;
     radiusKm = null;
     query = '';
     _prefs?.remove('radius');
@@ -517,7 +683,30 @@ class AppState extends ChangeNotifier {
   }
 
   bool get hasActiveFilters =>
-      categoryFilter.isNotEmpty || openNowOnly || certifiedOnly || noAlcoholOnly || noPorkOnly || radiusKm != null || query.isNotEmpty;
+      categoryFilter.isNotEmpty ||
+      openNowOnly ||
+      certifiedOnly ||
+      noAlcoholOnly ||
+      noPorkOnly ||
+      unstunnedOnly ||
+      issuerFilter != null ||
+      radiusKm != null ||
+      query.isNotEmpty;
+
+  /// Zertifizierungsstellen der geladenen Standorte, alphabetisch, für den Filter.
+  List<String> get issuers {
+    final set = <String>{};
+    for (final loc in all) {
+      final issuer = loc.halal.issuer;
+      if (issuer != null) set.add(issuer);
+    }
+    return set.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  void setIssuerFilter(String? issuer) {
+    issuerFilter = issuer;
+    notifyListeners();
+  }
 
   List<AppLocation> get visible {
     final q = query.trim().toLowerCase();
@@ -527,6 +716,8 @@ class AppState extends ChangeNotifier {
       if (certifiedOnly && (loc.halal.certificate == null || loc.halal.certificate!.isEmpty)) return false;
       if (noAlcoholOnly && loc.halal.servesAlcohol != false) return false;
       if (noPorkOnly && loc.halal.servesPork != false) return false;
+      if (unstunnedOnly && loc.halal.slaughterMethod != 'unstunned') return false;
+      if (issuerFilter != null && loc.halal.issuer != issuerFilter) return false;
       if (radiusKm != null && loc.distanceKm != null && loc.distanceKm! > radiusKm!) return false;
       if (selectedCity != null && loc.city != selectedCity) return false;
       if (q.isNotEmpty) {
@@ -597,6 +788,8 @@ class AppState extends ChangeNotifier {
   Future<AppLocation?> refreshLocation(int id) async {
     final api = ApiClient(serverUrl);
     if (!api.hasServer) return byId(id);
+    // Frische Listendaten reichen für die Detailansicht: kein zusätzlicher Abruf.
+    if (_dataFresh && all.any((l) => l.id == id)) return byId(id);
     try {
       final loc = await api.location(id, lat: userLat, lng: userLng);
       return loc.copyWith(openNow: isOpenAt(loc.openingHours, DateTime.now()));

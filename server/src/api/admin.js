@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { route, HttpError } from '../router.js';
-import { str, toInt, toFloat, triBool, nowIso, todayDate } from '../lib/util.js';
+import { str, toInt, toFloat, triBool, nowIso, todayDate, parseSlaughter, SLAUGHTER_LABEL } from '../lib/util.js';
 import { hashPassword, verifyPassword, newToken, sha256 } from '../auth.js';
 import { validLat, validLng, haversineKm } from '../lib/geo.js';
 import { parseHHMM, fmtHHMM, rangesToDays } from '../lib/hours.js';
@@ -53,6 +53,7 @@ function adminLocation(db, id) {
     openTickets: db.prepare("SELECT COUNT(*) AS c FROM tickets WHERE location_id = ? AND status IN ('new','in_progress')").get(id).c,
     servesAlcohol: row.serves_alcohol === null ? null : !!row.serves_alcohol,
     servesPork: row.serves_pork === null ? null : !!row.serves_pork,
+    slaughterMethod: row.slaughter_method || null,
     priceRange: row.price_range, isDemo: !!row.is_demo, createdAt: row.created_at, updatedAt: row.updated_at,
     verifiedAt: row.verified_at,
     openingHours: hours.map(h => ({ weekday: h.weekday, open: fmtHHMM(h.open_min), close: fmtHHMM(h.close_min), openMin: h.open_min, closeMin: h.close_min })),
@@ -131,6 +132,11 @@ function validateLocation(db, body, partial = false) {
     }
   }
   for (const [key, col] of [['servesAlcohol', 'serves_alcohol'], ['servesPork', 'serves_pork']]) if (has(key)) out[col] = triBool(body[key]);
+  if (has('slaughterMethod')) {
+    const method = parseSlaughter(body.slaughterMethod);
+    if (method === undefined) errors.slaughterMethod = 'Unbekannte Schlachtart.';
+    else out.slaughter_method = method;
+  }
   if (has('certPublic')) out.cert_public = triBool(body.certPublic) ? 1 : 0;
   if (has('isDemo')) out.is_demo = triBool(body.isDemo) ? 1 : 0;
   let hours = null;
@@ -180,11 +186,11 @@ function listQuery(db, q, forExport = false) {
 const CSV_HEADER = ['Nr', 'Name', 'Kategorie', 'Stadt', 'Land', 'Strasse', 'PLZ', 'Breitengrad', 'Laengengrad', 'Telefon', 'Website',
   'Kueche', 'Beschreibung', 'Pruefstatus', 'Letzte_Pruefung', 'Naechste_Pruefung', 'Alkohol', 'Schweinefleisch',
   'Zertifikat', 'Zertifizierer', 'Zertifikat_Nr', 'Zertifikat_gueltig_bis', 'Oeffnungszeiten', 'Interne_Notizen',
-  'Quelle', 'Quelle_URL', 'Zertifikat_geprueft_von'];
+  'Quelle', 'Quelle_URL', 'Zertifikat_geprueft_von', 'Schlachtung'];
 const CSV_KEYS = ['id', 'name', 'category', 'city', 'country', 'street', 'postal_code', 'lat', 'lng', 'phone', 'website',
   'cuisine', 'description', 'status', 'last_check_at', 'next_check_at', 'serves_alcohol', 'serves_pork',
   'cert_name', 'cert_issuer', 'cert_number', 'cert_valid_until', 'opening_hours', 'internal_notes',
-  'source', 'source_url', 'cert_checked_by'];
+  'source', 'source_url', 'cert_checked_by', 'slaughter_method'];
 const HEADER_ALIASES = {
   id: ['nr', 'id', 'standort_id', 'standortnr', 'standort_nr'],
   name: ['name', 'standort', 'restaurant'], category: ['kategorie', 'category'], city: ['stadt', 'city'],
@@ -194,6 +200,7 @@ const HEADER_ALIASES = {
   description: ['beschreibung', 'description'], status: ['pruefstatus', 'prüfstatus', 'status'],
   last_check_at: ['letzte_pruefung', 'letzte prüfung', 'last_check_at'], next_check_at: ['naechste_pruefung', 'nächste prüfung', 'next_check_at'],
   serves_alcohol: ['alkohol', 'serves_alcohol'], serves_pork: ['schweinefleisch', 'serves_pork'],
+  slaughter_method: ['schlachtung', 'schlachtart', 'betaeubung', 'betäubung', 'slaughter_method'],
   cert_name: ['zertifikat', 'cert_name'], cert_issuer: ['zertifizierer', 'cert_issuer'],
   cert_number: ['zertifikat_nr', 'zertifikat_nummer', 'cert_number'],
   cert_valid_until: ['zertifikat_gueltig_bis', 'zertifikat_gültig_bis', 'cert_valid_until'],
@@ -213,7 +220,7 @@ const TICKET_STATUS_LABEL = { new: 'neu', in_progress: 'in Arbeit', done: 'erled
 const XLSX_LOCATION_HEADER = ['Nr', 'Name', 'Kategorie', 'Stadt', 'Land', 'Strasse', 'PLZ', 'Breitengrad', 'Laengengrad',
   'Telefon', 'Website', 'Kueche', 'Beschreibung', 'Pruefstatus', 'Letzte_Pruefung', 'Naechste_Pruefung', 'Alkohol',
   'Schweinefleisch', 'Zertifikat', 'Zertifizierer', 'Zertifikat_Nr', 'Zertifikat_gueltig_bis', 'Zertifikat_geprueft_von',
-  'Quelle', 'Quelle_URL', 'Fotos', 'Offene_Meldungen', 'Oeffnungszeiten', 'Interne_Notizen'];
+  'Quelle', 'Quelle_URL', 'Fotos', 'Offene_Meldungen', 'Oeffnungszeiten', 'Interne_Notizen', 'Schlachtung'];
 
 function hoursToText(rows) {
   const days = rangesToDays(rows);
@@ -406,6 +413,12 @@ function importLocationTable(db, parsed, dryRun, user) {
     else if (!target) values.source = null;
     if (get('source_url')) values.source_url = get('source_url');
     if (get('cert_checked_by')) values.cert_checked_by = get('cert_checked_by');
+    const slaughterRaw = get('slaughter_method');
+    if (slaughterRaw) {
+      const method = parseSlaughter(slaughterRaw);
+      if (method === undefined) result.errors.push(`Zeile ${lineNo}: Schlachtung "${slaughterRaw}" unbekannt (erlaubt: ohne Betäubung, mit Betäubung, beides, kein Fleisch). Feld bleibt unverändert.`);
+      else values.slaughter_method = method;
+    }
     if (target) {
       for (const key of ['street', 'postal_code', 'phone', 'website', 'cuisine', 'description', 'last_check_at', 'next_check_at', 'cert_name', 'cert_issuer', 'cert_number', 'cert_valid_until', 'internal_notes']) {
         if (values[key] === null) delete values[key];
@@ -530,6 +543,7 @@ export function registerAdminRoutes(db, { uploadDir }) {
         l.certName || '', l.certIssuer || '', l.certNumber || '', l.certValidUntil || '',
         hoursToText(l.openingHours.map(h => ({ weekday: h.weekday, open_min: h.openMin, close_min: h.closeMin }))),
         l.internalNotes || '', l.source || '', l.sourceUrl || '', l.certCheckedBy || '',
+        l.slaughterMethod ? SLAUGHTER_LABEL[l.slaughterMethod] : '',
       ];
       const row = {};
       CSV_HEADER.forEach((label, i) => { row[label] = values[i]; });
@@ -1491,10 +1505,10 @@ export function registerAdminRoutes(db, { uploadDir }) {
         l.source || '', l.sourceUrl || '',
         l.photoCount, l.openTickets,
         hoursToText(l.openingHours.map(h => ({ weekday: h.weekday, open_min: h.openMin, close_min: h.closeMin }))),
-        l.internalNotes || '']);
+        l.internalNotes || '', l.slaughterMethod ? SLAUGHTER_LABEL[l.slaughterMethod] : '']);
     }
     audit(db, ctx.user, 'export', 'locations_xlsx', null, `${rows.length} Standorte`);
-    return { __raw: buildXlsx([{ name: 'Standorte', rows: sheet, columnWidths: [6, 30, 14, 18, 6, 30, 8, 12, 12, 16, 26, 18, 40, 16, 12, 12, 10, 12, 24, 24, 14, 12, 18, 16, 26, 8, 8, 40, 40] }]), __filename: `halalmap-standorte-${now}.xlsx`, __contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', __binary: true };
+    return { __raw: buildXlsx([{ name: 'Standorte', rows: sheet, columnWidths: [6, 30, 14, 18, 6, 30, 8, 12, 12, 16, 26, 18, 40, 16, 12, 12, 10, 12, 24, 24, 14, 12, 18, 16, 26, 8, 8, 40, 40, 16] }]), __filename: `halalmap-standorte-${now}.xlsx`, __contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', __binary: true };
   });
 
   route('POST', '/api/v1/admin/locations/import.xlsx', (ctx) => {

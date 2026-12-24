@@ -220,6 +220,31 @@ Future<void> showFilterSheet(BuildContext context, AppState state) {
                   value: state.noPorkOnly,
                   onChanged: (_) => update(() => state.toggleFlag('noPork')),
                 ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.t('filterUnstunned')),
+                  value: state.unstunnedOnly,
+                  onChanged: (_) => update(() => state.toggleFlag('unstunned')),
+                ),
+                if (state.issuers.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(l.t('filterIssuer'), style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    ChoiceChip(
+                      label: Text(l.t('filterIssuerAll')),
+                      selected: state.issuerFilter == null,
+                      onSelected: (_) => update(() => state.setIssuerFilter(null)),
+                    ),
+                    for (final issuer in state.issuers)
+                      ChoiceChip(
+                        label: Text(issuer),
+                        selected: state.issuerFilter == issuer,
+                        onSelected: (selected) => update(() => state.setIssuerFilter(selected ? issuer : null)),
+                      ),
+                  ]),
+                  const SizedBox(height: 10),
+                ],
                 const SizedBox(height: 8),
                 Row(children: [
                   Expanded(child: OutlinedButton(onPressed: () => update(state.resetFilters), child: Text(l.t('reset')))),

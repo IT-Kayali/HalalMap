@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>HalalMap zeigt dir Halal-Standorte in deiner Nähe. Der Standort bleibt auf dem Gerät.</string>
+	<string>HalalMap zeigt dir Halal-Standorte in deiner Nähe. Nur wenn du Benachrichtigungen einschaltest, geht ein auf etwa 1 km gerundeter Standort an HalalMap, damit Hinweise zu deinem Umkreis passen.</string>
 	<key>UIBackgroundModes</key>
 	<array><string>remote-notification</string></array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
@@ -11,7 +11,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Halalmap App</string>
+	<string>HalalMap</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

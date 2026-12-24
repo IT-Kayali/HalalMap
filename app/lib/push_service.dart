@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -30,7 +32,15 @@ class PushService {
 
   static void Function(String? locationId)? onNotificationTap;
 
-  static Future<bool> init() async {
+  /// Plattformname für die Geräteanmeldung am Server.
+  static String get platform => switch (defaultTargetPlatform) {
+        TargetPlatform.iOS => 'ios',
+        _ => 'android',
+      };
+
+  static StreamSubscription<String>? _tokenRefreshSub;
+
+  static Future<bool> init({Future<void> Function(String token)? onTokenRefresh}) async {
     if (_initialized) return true;
     if (!supported || !configured) return false;
     try {
@@ -45,6 +55,10 @@ class PushService {
       final messaging = FirebaseMessaging.instance;
       await messaging.setForegroundNotificationPresentationOptions(alert: true, badge: true, sound: true);
       FirebaseMessaging.onMessageOpenedApp.listen(_handleMessage);
+      if (onTokenRefresh != null) {
+        await _tokenRefreshSub?.cancel();
+        _tokenRefreshSub = messaging.onTokenRefresh.listen((token) => onTokenRefresh(token));
+      }
       final initial = await messaging.getInitialMessage();
       if (initial != null) _handleMessage(initial);
       _initialized = true;
